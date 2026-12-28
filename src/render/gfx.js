@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { setMaterialQuality, setMaterialEnvironment } from './materials.js';
 import { createParticles } from './particles.js';
+import { createContactShadow } from './contact.js';
 
 const LEVELS = {
   low: { dpr: 1, minDpr: 0.7, shadow: 0, bloom: false, particles: 0.45 },
@@ -21,7 +22,9 @@ export function buildEnvironmentScene() {
   add('#8a7a68', 0.4, -18, 6, 0, 0.2, 22, 34); add('#75675a', 0.28, 18, 6, 0, 0.2, 22, 34);
   add('#9a8b7b', 0.6, 0, 16, 0, 40, 0.2, 34); add('#7a604a', 0.42, 0, -4.2, 0, 40, 0.2, 34); // teto e bancada
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) add('#dcebff', 15, -17.5, 5.2 + r * 4.4, -7.4 + c * 4.1, 0.1, 4, 3.6); // janela fria com montantes
-  add('#fff3e0', 11, 3, 15, -3, 14, 0.1, 4); add('#ffe6c4', 7, 2, 15, 6.5, 12, 0.1, 2.4); // softboxes de teto
+  // teto: tubos estreitos e fortes em vez de painéis largos. Na chapa plana viram riscos de luz, não uma névoa branca sobre a arte
+  for (const [z, k, w, x] of [[-6.4, 34, 13, 3], [-1.2, 30, 15, 2], [4.6, 22, 12, 1], [9.6, 16, 9, 4]]) { add('#fff2de', k, x, 14.6, z, w, 0.1, 0.42); add('#2b221a', 0.3, x, 14.9, z, w + 1, 0.3, 1.5); }
+  add('#f4e9da', 1.7, 0, 5.5, 15.5, 34, 5, 0.1); // faixa clara no horizonte: metal claro sem estourar
   add('#ffd9a3', 20, 13, 9, -9, 2.6, 0.2, 2.6); add('#ffc98a', 5, 17.6, 5, 4, 0.1, 6, 2.2); // luminária e abajur quentes
   add('#fff1dc', 2.6, -5, 8, 15.6, 15, 9, 0.1); add('#cfe2ff', 1.6, 10, 5, 15.7, 7, 12, 0.1); add('#1a120c', 0.2, -5, 8, 15.4, 0.5, 9, 0.1); add('#1a120c', 0.2, -5, 8, 15.4, 15, 0.5, 0.1); // porta clara atrás da câmera
   add('#f2e6d6', 1.1, 0, 10, -15.8, 32, 11, 0.1); // parede clara acima das prateleiras: ilumina tampas e lacres
@@ -42,6 +45,10 @@ export function makeBlobShadow(w = 4, d = w, opacity = 0.5) {
   m.renderOrder = 1; m.raycast = () => {}; return m;
 }
 
+function gpuName(renderer) {
+  try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return ''; }
+}
+
 export function createGfx(app) {
   const renderer = new THREE.WebGLRenderer({ canvas: app.canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
@@ -51,21 +58,26 @@ export function createGfx(app) {
   Object.assign(app, { renderer, scene, camera });
 
   const pmrem = new THREE.PMREMGenerator(renderer), envScene = buildEnvironmentScene();
-  scene.environment = pmrem.fromScene(envScene, 0.012, 0.1, 100).texture; setMaterialEnvironment(scene.environment);
-  envScene.traverse((o) => o.material?.dispose()); pmrem.dispose();
+  let envRT = null, envSize = 0;
+  function bakeEnvironment(size) { // reflexo mais nítido só na qualidade alta
+    if (size === envSize) return;
+    const old = envRT; envSize = size; envRT = pmrem.fromScene(envScene, 0.006, 0.1, 100, { size }); scene.environment = envRT.texture; setMaterialEnvironment(envRT.texture); old?.dispose();
+  }
+  bakeEnvironment(256);
 
   // luz-chave quente (luminária), preenchimento frio (janela)
   const key = new THREE.DirectionalLight('#ffe6c8', 3.2), offset = new THREE.Vector3(16, 44, 20);
   key.shadow.camera.near = 5; key.shadow.camera.far = 130; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.035; key.shadow.radius = 4; key.shadow.intensity = 0.88;
   const fill = new THREE.DirectionalLight('#bcd6ff', 0.75); fill.position.set(-40, 24, 6);
   scene.add(key, key.target, fill);
+  const weak = /Adreno.{0,6}[3-6][0-4]\d\b|Mali-(T|G[357][0-7]\b)|PowerVR|SwiftShader|llvmpipe/i.test(gpuName(renderer));
   const focus = new THREE.Vector3(), dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   let shadowHalf = 24, manualFocus = null;
   function setShadowArea(half) { shadowHalf = half; Object.assign(key.shadow.camera, { left: -half, right: half, top: half, bottom: -half }); key.shadow.camera.updateProjectionMatrix(); }
   setShadowArea(shadowHalf);
 
   const particles = createParticles(scene);
-  let level = 'medium', composer = null, bloom = null, dprScale = 1, slow = 0, warm = 0;
+  let level = 'medium', composer = null, bloom = null, dprScale = 1, slow = 0, warm = 0, contact = null;
 
   function resize() {
     const w = innerWidth || 1, h = innerHeight || 1, q = LEVELS[level], own = devicePixelRatio || 1;
@@ -82,11 +94,12 @@ export function createGfx(app) {
     renderer.shadowMap.enabled = key.castShadow = q.shadow > 0;
     if (q.shadow && key.shadow.mapSize.x !== q.shadow) { key.shadow.mapSize.set(q.shadow, q.shadow); key.shadow.map?.dispose(); key.shadow.map = null; }
     fill.visible = l !== 'low'; scene.environmentIntensity = l === 'low' ? 0.95 : 0.72;
-    particles.setScale(q.particles);
+    bakeEnvironment(l === 'high' ? 512 : 256);
+    particles.setScale(q.particles); particles.setMotes(l !== 'low'); contact?.setSize(l === 'low' ? 128 : 256);
     if (q.bloom && !composer) {
       const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
       composer = new EffectComposer(renderer, rt); composer.addPass(new RenderPass(scene, camera));
-      composer.addPass((bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.07, 0.35, 2.2))); composer.addPass(new OutputPass());
+      composer.addPass((bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.055, 0.35, 3.4))); composer.addPass(new OutputPass());
     } else if (!q.bloom && composer) { composer.dispose(); bloom.dispose(); composer = bloom = null; }
     scene.traverse((o) => { const ms = o.material; if (ms) for (const m of Array.isArray(ms) ? ms : [ms]) m.needsUpdate = true; });
     resize();
@@ -94,6 +107,7 @@ export function createGfx(app) {
   function followFocus() { // a sombra acompanha o ponto da bancada para onde a câmera olha, sem tremer
     if (manualFocus) focus.copy(manualFocus);
     else { camera.getWorldPosition(focus); camera.getWorldDirection(dir); const t = dir.y < -0.05 ? Math.min(-focus.y / dir.y, 90) : 40; focus.addScaledVector(dir, t); focus.y = 0; }
+    particles.setCenter(focus);
     dir.copy(offset).normalize(); right.set(0, 1, 0).cross(dir).normalize(); up.crossVectors(dir, right);
     const texel = (shadowHalf * 2) / key.shadow.mapSize.x, a = Math.round(focus.dot(right) / texel) * texel, b = Math.round(focus.dot(up) / texel) * texel;
     key.target.position.copy(right).multiplyScalar(a).addScaledVector(up, b).addScaledVector(dir, focus.dot(dir));
@@ -103,10 +117,14 @@ export function createGfx(app) {
   return {
     particles, lights: { key, fill }, setQuality, resize, setShadowArea,
     get quality() { return level; },
+    /** GPU modesta (Adreno 6xx baixo, Mali G5x...): o líder pode começar em 'low'. */
+    weak,
     /** Fixa o centro da sombra (Vector3) ou null para seguir a câmera. */
     setFocus(v) { manualFocus = v ? v.clone() : null; },
     update(dt) {
       particles.update(dt);
+      if (!contact && app.workshop?.table && app.workshop.disc) { contact = createContactShadow(app, app.workshop.table, app.workshop.disc, app.workshop.MAT_R); contact.setSize(level === 'low' ? 128 : 256); }
+      contact?.update(dt);
       // resolução adaptativa: só desce se o aparelho não sustenta ~45 fps
       if ((warm += dt) > 4) { slow = dt > 0.024 ? slow + dt : Math.max(0, slow - dt * 0.5); if (slow > 2.5 && dprScale > 0.62) { dprScale *= 0.85; slow = 0; warm = 2; resize(); } }
     },

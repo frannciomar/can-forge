@@ -21,7 +21,7 @@ const tipFold = (d, skew, ang, rad) => [0, 1, 2, 3].map((i) => {
 });
 
 m.hw('base', 'Base de fundo de lata|Base de fondo de lata|Can-bottom base', 'bottom', 'canBottom', { r: 3.3, depth: 1 }, G.F.bottom([0, 0.06, 0]), { action: 'sand' });
-m.between('stem', 'Haste|Varilla|Stem', 'rod', 'rod', [0, 0.9, 0], [0, 14.9, 0], { r: 0.2 }, { material: 'steel', action: 'snip' });
+m.between('stem', 'Haste|Varilla|Stem', 'rod', 'rod', [0, 1.07, 0], [0, 14.9, 0], { r: 0.2, flange: 0.62 }, { material: 'steel', action: 'snip' });
 const leaf = { outline: G.smooth([[0, 0], [0.75, 1.1], [0.95, 2.4], [0.55, 3.6], [0, 4.7], [-0.55, 3.6], [-0.95, 2.4], [-0.75, 1.1]], 4),
   ops: [{ type: 'fold', line: [[0, 0], [0, 4.7]], angle: 38, radius: 0.2 }, { type: 'curl', axis: 'y', radius: -4.5, center: 0 }],
   place: G.axes([0.12, 5.6, 0], [0, 0, 1], [0.72, 0.7, 0]) };
@@ -31,5 +31,5 @@ m.sheet('rotor-back', 'Pás grandes|Aspas grandes|Large blades', 'Corte em curva
 m.sheet('rotor-front', 'Pás pequenas|Aspas pequeñas|Small blades', 'Use o lado prateado para contrastar e dobre as pontas sobre um lápis: curva suave pega mais vento.|Usa el lado plateado para contrastar y dobla las puntas sobre un lápiz: la curva suave toma más viento.|Use the silver side for contrast and bend the tips over a pencil: a soft curve catches more wind.',
   { stock: 'inner', outline: blades(3.7, 2.1), ops: tipFold(2.75, 24, 75, 1), group: 'rotor', place: { pos: [0, 14, 1.15], rot: [0, 0, 45] } });
 m.hw('hub', 'Miolo de tampinha|Centro de chapa|Bottle-cap hub', 'capWheel', 'capWheel', { r: 1.15, w: 0.55 }, G.F.front([0, 14, 1.5]), { action: 'punch', material: 'tin', group: 'rotor' });
-m.hw('pin', 'Parafuso-eixo|Tornillo eje|Axle screw', 'Ponha uma miçanga entre o cata-vento e a haste. Sem ela, metal raspa em metal e o giro para.|Pon una cuenta entre el molinete y la varilla. Sin ella, metal roza con metal y el giro se detiene.|Put a bead between pinwheel and stem. Without it metal scrapes metal and the spin dies.', 'screw', { r: 0.28, len: 2 }, G.F.front([0, 14, 1.85]), { action: 'screw', material: 'brass' });
+m.hw('pin', 'Parafuso-eixo|Tornillo eje|Axle screw', 'Ponha uma miçanga entre o cata-vento e a haste. Sem ela, metal raspa em metal e o giro para.|Pon una cuenta entre el molinete y la varilla. Sin ella, metal roza con metal y el giro se detiene.|Put a bead between pinwheel and stem. Without it metal scrapes metal and the spin dies.', 'screw', { r: 0.28, len: 1.95, bead: [-1.38, 0.29] }, G.F.front([0, 14, 1.85]), { action: 'screw', material: 'brass' });
 export default m.done();

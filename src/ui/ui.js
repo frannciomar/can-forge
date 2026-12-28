@@ -91,7 +91,11 @@ export function createUI(app) {
     if (enter) el.classList.add('cf-enter');
     screenLayer.replaceChildren(el);
     const s = el.querySelector('[data-scroll]');
-    if (s) s.scrollTop = scroll;
+    if (s) {
+      const mark = () => el.classList.toggle('scrolled', s.scrollTop > 44);
+      s.addEventListener('scroll', mark, { passive: true });
+      s.scrollTop = scroll; mark();
+    }
     if (enter) el.focus({ preventScroll: true });
   }
 
@@ -269,7 +273,7 @@ export function createUI(app) {
             btn('cf-plate.main', [h('strong', null, t('story')), h('span', null, sub)], goStory, {}, 'can-open'),
             btn('cf-plate', [h('strong', null, t('creator')), h('span', null, t('creator.sub'))], startCreator, {}, 'clink')),
           settingsBlock(),
-          h('p.cf-credits', null, t('credits', { name: 'Franciomar Silva' }) + ' · BETA · BUILD 1.0')));
+          h('p.cf-credits', null, t('credits', { name: 'Franciomar Silva' }) + ' · BETA · BUILD 2.0')));
     },
 
     letter({ n, part, then }) {
@@ -302,6 +306,7 @@ export function createUI(app) {
       const el = h('section.cf-album', { 'aria-label': t('album') },
         h('div.cf-binder', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
         btn('cf-x', '', () => (meta.mode ? closeScreen() : show('title')), { 'aria-label': t('close') }, 'paper'),
+        h('div.cf-topbar', { 'aria-hidden': 'true' }, t(`tab.${tab}`)),
         h(`div.cf-page.p-${tab}`, { 'data-scroll': '' }, PAGES[tab]()),
         h('nav.cf-tabs', { role: 'tablist' }, Object.keys(PAGES).map((k) =>
           btn('cf-tab', t(`tab.${k}`), () => { props.tab = k; render(false, 0); }, { role: 'tab', 'aria-selected': String(k === tab) }, 'paper'))));
@@ -324,6 +329,7 @@ export function createUI(app) {
       const [w, tall, d] = (m?.size || [0, 0, 0]).map(Math.round);
       const el = h('section.cf-blueprint', { 'aria-label': modelName(id) },
         btn('cf-x.left', '', goBack, { 'aria-label': t('back') }, 'paper'),
+        h('div.cf-topbar', { 'aria-hidden': 'true' }, modelName(id)),
         h('div.cf-page', { 'data-scroll': '' },
           h('header.cf-bp-head', null, h('h2', null, modelName(id)), rec ? starRow(rec.stars) : null),
           h('div.cf-views', null, drawing(id), h('div.cf-views-side', null, drawing(id, { view: 'side' }), drawing(id, { view: 'front' }))),
@@ -347,8 +353,9 @@ export function createUI(app) {
       const fact = FACTS[(meta.state.stats.models || 0) % FACTS.length];
       const news = r.news.map((k) => { const i = k.indexOf(':'); return [k.slice(0, i), k.slice(i + 1)]; });
       return h('section.cf-result', { 'aria-label': modelName(r.modelId) },
-        h('div.cf-tag.wide', { 'data-scroll': '' },
+        h('div.cf-tag.wide', null,
           h('i.cf-eyelet'),
+          h('div.cf-tag-body', { 'data-scroll': '' },
           h('h2', null, modelName(r.modelId)),
           starRow(r.stars, '.big'),
           h('dl.cf-sums', null,
@@ -356,7 +363,7 @@ export function createUI(app) {
               .map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))),
           news.length ? h('div.cf-news', null, h('h3', null, t('arrived')),
             h('ul', null, news.map(([kind, id]) => h('li', null, kind === 'can' ? canThumb(id) : null, thingName(kind, id))))) : null,
-          h('p.cf-fact', null, L(fact)),
+          h('p.cf-fact', null, L(fact))),
           h('div.cf-row', null,
             btn('cf-line', t('stay'), closeScreen),
             btn('cf-tin', r.chapterClosed ? t('next.chapter') : t('next'), () => afterResult(r), {}, 'paper'))));

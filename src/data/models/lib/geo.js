@@ -184,7 +184,7 @@ export function strip(profile, { r = 0.15, hw = 2, base, crown = 0, O = [0, 0, 0
 
 // ---- tubos e cones --------------------------------------------------------
 // tubo de A até B com raios rA,rB. up: direção da geratriz de referência (costura fica do lado oposto). wrap: fração da volta.
-export function tube(A, B, rA, rB = rA, { up = [0, 1, 0], wrap = 1, lapA = 0, n = 1 } = {}) {
+export function tube(A, B, rA, rB = rA, { up = [0, 1, 0], wrap = 1, lapA = 0, n = 1, flat = false } = {}) {
   const u0 = sub(B, A), L0 = len(u0), u = mul(u0, 1 / L0), d = rB - rA, L = Math.sqrt(Math.max(0.01, L0 * L0 - d * d));
   let nn = sub(up, mul(u, dot(up, u))); if (len(nn) < 1e-3) nn = Math.abs(u[2]) < 0.9 ? sub([0, 0, 1], mul(u, u[2])) : [1, 0, 0]; nn = norm(nn);
   const f = Math.atan2(d, L), c = Math.cos(f), s = Math.sin(f);
@@ -192,7 +192,9 @@ export function tube(A, B, rA, rB = rA, { up = [0, 1, 0], wrap = 1, lapA = 0, n 
   const a = Math.PI * wrap * rA, b = Math.PI * wrap * rB, k = Math.PI * wrap;
   const ops = Math.abs(d) < 1e-3 ? [{ type: 'curl', axis: 'x', radius: r3(-rA), center: 0 }] : [{ type: 'cone', axis: 'x', r0: r3(-rA), r1: r3(-rB) }];
   void k; void n; void lapA;
-  return { outline: clean([[-a, 0], [a, 0], [b, L], [-b, L]]), ops, place: axes(add(A, mul(z, rA)), x, y) };
+  // flat: apara a boca larga para ela assentar plana numa parede (sem isso a boca do cone fica inclinada em relação ao eixo)
+  const mouth = flat && f < 0 ? Array.from({ length: 25 }, (_, i) => { const t = (i / 12 - 1) * k; return [t * rA, -rA * (1 - Math.cos(t)) * Math.tan(f)]; }) : [[-a, 0], [a, 0]];
+  return { outline: clean([...mouth, [b, L], [-b, L]]), ops, place: axes(add(add(A, mul(z, rA)), mul(u, flat && f < 0 ? s * rA : 0)), x, y) };
 }
 
 // caixa aberta: base bw×bd, paredes h; tw/td tamanho da boca (<= base). wall impresso para fora, base olha para +Z local

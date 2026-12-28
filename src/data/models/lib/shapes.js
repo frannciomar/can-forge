@@ -115,3 +115,31 @@ export function seatOn(part, x, y, lift = 0) {
   const p = G.world(part, x, y), a = G.sub(G.world(part, x + 0.02, y), p), b = G.sub(G.world(part, x, y + 0.02), p), n = G.norm(G.cross(a, b));
   return { p: G.add(p, G.mul(n, lift)), n };
 }
+// pontos [x,y,z,nx,ny,nz] assentados na face impressa (inner: na face de trás) de uma chapa, a partir de coordenadas planas
+export const studs = (part, flat, inner = false) => flat.map(([x, y]) => { const { p, n } = seatOn(part, x, y, 0.018), k = inner ? -1 : 1; return [...(inner ? G.add(p, G.mul(n, -0.036)) : p), ...G.mul(n, k)]; });
+// n pontos igualmente espaçados entre dois pontos planos
+export const row = (a, b, n) => Array.from({ length: n }, (_, i) => { const t = n < 2 ? 0.5 : i / (n - 1); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; });
+// borda lateral de uma tira acompanhando a lateral curva ponto a ponto (sem isso, entre dois vincos sobra fresta)
+export function fitStrip(s, prof, widthAt, over = 0.03, step = 0.45) {
+  const R = [];
+  for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = i ? 1 : 0; k <= n; k++) { const t = k / n; R.push([widthAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) + over, s.ys[i] + (s.ys[i + 1] - s.ys[i]) * t]); } }
+  s.outline = G.clean([...R, ...R.slice().reverse().map(([x, y]) => [-x, y])]); return s;
+}
+// afasta o perfil da lateral pela sobra do abaulado da tira de cima (onde a tira é mais estreita, o abaulado a levanta)
+export function crownPath(path, lift) {
+  return path.map((p, i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], t = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...t) || 1, d = lift(p); return [p[0] - (t[1] / l) * -d, p[1] + (t[0] / l) * -d]; });
+}
+// apara a borda externa de um para-lama abaulado exatamente onde ele encontra a lateral; wallX(z,y) = x da lateral
+export function trimBowl({ rx, ry, depth, wr, yb, place, wallX, sink = -0.02, n = 26 }) {
+  const part = { outline: [[-rx, 0], [rx, 0], [0, ry]], ops: [{ type: 'dome', rx, ry, depth }], place };
+  const at = (a) => { let lo = 0.5, hi = 1.4; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2, w = G.world(part, Math.cos(a) * rx * m, Math.sin(a) * ry * m); w[0] > wallX(w[2], w[1]) - sink ? (lo = m) : (hi = m); } return [Math.cos(a) * rx * lo, Math.sin(a) * ry * lo]; };
+  const a0 = -Math.asin(Math.min(1, -yb / ry)) , outer = Array.from({ length: n + 1 }, (_, i) => at(a0 + (Math.PI - 2 * a0) * i / n)), aw = Math.asin(yb / wr) / G.D;
+  return { outline: G.clean([...outer, ...G.arc(0, 0, wr, wr, 180 - aw, aw, 18)]), ops: part.ops, place };
+}
+// recorta uma tira simétrica: minX(mundo) devolve o x mundial mínimo permitido naquele ponto (abre o encaixe em torno do corpo)
+export function clipX(s, minX, step = 0.12) {
+  const N = s.outline.length, out = [];
+  s.outline.forEach((p, i) => { const q = s.outline[(i + 1) % N], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); for (let k = 0; k < n; k++) { let x = p[0] + (q[0] - p[0]) * k / n; const y = p[1] + (q[1] - p[1]) * k / n, w = G.world(s, x, y), m = minX(w), d = Math.sign(G.world(s, x + 0.1, y)[0] - w[0]); if (w[0] < m) x += d * (m - w[0]); out.push([x, y]); } });
+  // tira os pontos alinhados que a subdivisão criou
+  s.outline = G.clean(out.filter((p, i) => { const a = out[(i + out.length - 1) % out.length], b = out[(i + 1) % out.length]; return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-4; })); return s;
+}

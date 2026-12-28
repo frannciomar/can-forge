@@ -5,6 +5,7 @@ import { CUE, GOOD } from '../scene/cues.js';
 import { makeTool } from '../scene/tools3d.js';
 import { CAN_BY_ID } from '../data/cans.js';
 import { buildPart } from '../sheet/assemble.js';
+import { lathe } from '../sheet/geo.js';
 import { createSheetPart } from '../sheet/sheet.js';
 import { V, UP, clamp, lerp, makeLabel, bounds, disposeTree } from './craft-kit.js';
 import { layFlat, startCut, dropSheet } from './craft-cut.js';
@@ -39,22 +40,23 @@ export function createCreator(ctx) {
       dowel() { P([-30, 22], [22, 22]); g.beginPath(); g.arc(4, -2, 23, 1.57, -2.4, true); g.stroke(); },
       twist() { P([-20, -30], [20, 0], [-20, 30]); P([20, -30], [-20, 0], [20, 30]); } })[id]();
   }));
-  const tokenGeo = new THREE.CylinderGeometry(1.75, 1.85, 0.42, 36), tokens = [], stencils = [];
+  // ficha torneada: aro elevado e face rebaixada, com o desenho virado para o jogador
+  const tokenGeo = lathe([[0, 0], [1.72, 0, 0.05], [1.86, 0.1, 0.06], [1.86, 0.34, 0.07], [1.74, 0.46, 0.07], [1.6, 0.46, 0.05], [1.54, 0.4], [0, 0.4]], 44, 3, 'y'), faceGeo = new THREE.CircleGeometry(1.55, 40).rotateX(-Math.PI / 2), tokens = [], stencils = [];
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#c9973f', metalness: 1, roughness: 0.3 });
   function token(id, station, pos, tap, scale = 1) {
-    const rim = new THREE.MeshStandardMaterial({ color: '#b98936', metalness: 0.9, roughness: 0.35 }), face = new THREE.MeshStandardMaterial({ map: icon(id), metalness: 0.3, roughness: 0.42 });
-    const m = new THREE.Mesh(tokenGeo, [rim, face, rim]), g = new THREE.Group(); m.rotation.y = 0; m.castShadow = true; g.add(m); g.position.set(pos[0], pos[1] + 0.22, pos[2]); g.scale.setScalar(scale); g.visible = false; ws.frames[station].add(g);
-    input.add({ obj: g, station, px: 34, priority: 2, enabled: () => on && g.visible, press: () => { g.position.y = pos[1] + 0.05; }, release: () => { g.position.y = pos[1] + 0.22; }, tap: () => { ctx.play('clink'); input.vibrate(8); tap(); } });
+    const m = new THREE.Mesh(tokenGeo, rimMat), f = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({ map: icon(id), metalness: 0.3, roughness: 0.42 })), g = new THREE.Group(); f.position.y = 0.405; m.castShadow = true; m.receiveShadow = f.receiveShadow = true; g.name = `ficha:${id}`; g.add(m, f); g.position.set(pos[0], pos[1] + 0.012, pos[2]); g.scale.setScalar(scale); g.visible = false; ws.frames[station].add(g);
+    input.add({ obj: g, station, px: 34, priority: 2, enabled: () => on && g.visible, press: () => { g.scale.setScalar(scale * 0.93); }, release: () => { g.scale.setScalar(scale); }, tap: () => { ctx.play('clink'); input.vibrate(8); tap(); } });
     tokens.push({ id, g, station });
   }
   let built = false;
   function buildProps() {
     if (built) return; built = true;
     TOKENS.forEach((id, i) => token(id, 'center', [((i % 4) - 1.5) * 4.4, 0, i > 3 ? 28.6 : 24.5], () => command({ copy: 'duplicate', trash: 'delete' }[id] || id)));
-    token('next', 'right', [6.6, 0.2, 20.2], () => mountWork(), 1.15); token('dowel', 'right', [-6.6, 0.2, 20.2], () => freeOp('curl')); token('twist', 'right', [-2.2, 0.2, 20.2], () => freeOp('twist'));
+    token('next', 'right', [6.6, 0, 22.4], () => mountWork(), 1.15); token('dowel', 'right', [-6.6, 0, 22.4], () => freeOp('curl')); token('twist', 'right', [-2.2, 0, 22.4], () => freeOp('twist'));
     const acr = new THREE.MeshStandardMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.62, roughness: 0.12, side: THREE.DoubleSide });
     Object.entries(SHAPES).forEach(([id, o], i) => {
-      const b = bounds(o), k = 3.5 / Math.max(b.w, b.h), s = new THREE.Shape(o.map(([x, y]) => new THREE.Vector2((x - b.cx) * k, (y - b.cy) * k))), m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.18, bevelEnabled: false }), acr), g = new THREE.Group();
-      m.rotation.x = -Math.PI / 2; g.add(m); g.position.set(((i % 4) - 1.5) * 4.5, 0.2, 16.4 + Math.floor(i / 4) * 4.1); g.visible = false; ws.frames.right.add(g); stencils.push(g);
+      const b = bounds(o), k = 3.2 / Math.max(b.w, b.h), s = new THREE.Shape(o.map(([x, y]) => new THREE.Vector2((x - b.cx) * k, (y - b.cy) * k))), m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }).translate(0, 0, 0.03), acr), g = new THREE.Group();
+      m.rotation.x = -Math.PI / 2; g.add(m); g.name = `gabarito:${id}`; g.position.set(((i % 4) - 1.5) * 4.5, ws.CUTMAT[1] + 0.012, 14 + Math.floor(i / 4) * 3.6); g.visible = false; ws.frames.right.add(g); stencils.push(g);
       input.add({ obj: g, station: 'right', px: 34, priority: 1, enabled: () => on && g.visible, tap: () => command('shape', id) });
     });
     for (const [k, fn] of [['snips', () => trace && cutTrace()], ['hammer', () => work && freeOp('dome')], ['wool', () => work && polish()], ['pliers', () => work && ctx.hint('craft.cr.bend')]]) input.add({ obj: tools[k].obj, station: 'right', px: 40, enabled: () => on, tap: () => { ctx.play('clink'); fn(); } });
@@ -75,7 +77,7 @@ export function createCreator(ctx) {
   const wpt = ([x, y]) => blank.sheet.localToWorld(new V(x, y, 0.05));
   function shapeStage() {
     ctx.hint('craft.cr.shape'); ctx.tool('snips'); let line = null, pts = null; const S = blank;
-    const stage = { station: 'right', kind: 'cr-shape', view: { t: [0, 0.3, 10], el: 56, az: 0, w: Math.max(S.w + 1.5, 19), h: S.h + 17, min: 30 }, dispose() { line = cues.remove(line); } };
+    const stage = { station: 'right', kind: 'cr-shape', view: { t: [0, 0.3, 10], el: 56, az: 0, w: Math.max(S.w + 4.5, 19), h: S.h + 17, min: 30 }, dispose() { line = cues.remove(line); } };
     const stop = () => { ctx.loop('snip', false); tools.snips.rest(); line = cues.remove(line); };
     const move = (q) => {
       const g = flatAt(q); if (!g) return; g[0] = clamp(g[0], -S.W / 2, S.W / 2); g[1] = clamp(g[1], -S.H / 2, S.H / 2); const l = pts.at(-1), d = Math.hypot(g[0] - l[0], g[1] - l[1]); if (d < 0.12) return; pts.push(g);
@@ -113,7 +115,7 @@ export function createCreator(ctx) {
     const stage = { station: 'right', kind: 'cr-bend', view: { t: [0, Math.min(2, m * 0.1), 9.5], el: 47, az: 0, w: Math.max(m * 1.1 + 2, 19), h: Math.max(S.h + 18, 28), min: 30 }, dispose() { endLive(false); line = cues.remove(line); if (work?.S === S) { dropSheet(ctx, S); work = null; } tools.pliers.rest(); showTokens(); } };
     stage.mode = { down(p) {
       const L = work?.live; if (L && input.dist(p, L.h.position) < 80) return { move: (q) => L.move(q), up: () => L.up(), cancel: () => L.up() };
-      const h = work && input.hit(p, UP, S.holder.position); if (!h) return false; const l = S.holder.worldToLocal(h.clone()); if (Math.abs(l.x) > S.w / 2 + 2.5 || Math.abs(l.z) > S.h / 2 + 2.5 || p.y > input.project(ws.toWorld('right', [0, 0.2, 18.2])).y) return false;
+      const h = work && input.hit(p, UP, S.holder.position); if (!h) return false; const l = S.holder.worldToLocal(h.clone()); if (Math.abs(l.x) > S.w / 2 + 2.5 || Math.abs(l.z) > S.h / 2 + 2.5 || p.y > input.project(ws.toWorld('right', [0, 0.2, 19.6])).y) return false;
       if (L) endLive(); a = h.clone(); a.y += 0.15; end = null;
       return { move: (q) => { const e = input.hit(q, UP, a); if (!e) return; end = e; cues.remove(line); line = cues.ribbon([a, e], UP, 0.14, CUE); line.userData.progress = 1; }, up: () => { line = cues.remove(line); if (end && end.distanceTo(a) > 1.2) foldAt(a, end); }, cancel: () => { line = cues.remove(line); } };
     } };

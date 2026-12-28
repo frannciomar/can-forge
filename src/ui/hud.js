@@ -1,6 +1,25 @@
 // HUD mínimo: anel do menu, linha de dica, marcas de estação, etiquetas de secagem e pontos.
 const HINT_SECONDS = 7;
 
+// o gesto em desenho, ao lado do texto: lê-se de relance, em qualquer idioma
+const G = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`, DOT = (x, y) => `<circle class="f" cx="${x}" cy="${y}" r="3"/>`;
+const GLYPH = {
+  tap: G(`${DOT(12, 12)}<path d="M12 4.5a7.5 7.5 0 0 1 0 15a7.5 7.5 0 0 1 0-15"/>`),
+  hold: G(`${DOT(12, 12)}<path d="M12 3.5a8.5 8.5 0 1 1-8.5 8.5" /><path d="M12 7.6V5.2"/>`),
+  circle: G(`${DOT(12, 4.8)}<path d="M16.2 6.2A7.6 7.6 0 1 1 7.4 6.5"/><path d="M7.9 10.2L7.2 6.3L11 5.6" transform="rotate(8 7.4 6.5)"/>`),
+  down: G(`${DOT(12, 4.8)}<path d="M12 10.5V20M8 16.2L12 20.2L16 16.2"/>`),
+  side: G(`${DOT(4.8, 12)}<path d="M10.5 12H20M16.2 8L20.2 12L16.2 16"/>`),
+  rub: G('<path d="M3.5 12H20.5M7 8.2L3.2 12L7 15.8M17 8.2L20.8 12L17 15.8"/>'),
+  trace: G(`${DOT(4.6, 17)}<path d="M8 13.5C10 7 14 7 15.2 11.2S19 15 20.4 7" stroke-dasharray="3 3.4"/>`),
+  bend: G(`${DOT(18.6, 6.4)}<path d="M3.5 19H12L16.6 9.6"/><path d="M20.6 12.6A9.6 9.6 0 0 1 17.6 18.6" stroke-dasharray="2.4 3"/>`),
+};
+const GESTURES = {
+  tap: 'pick pickfor pet mesh dome hw.punch cr.parts', hold: 'hw.press', circle: 'open hw.twist hw.screw', down: 'slit', side: 'unroll curl place cr.place twist hw.bend cr.trace',
+  rub: 'roll sand varnish hw.sand', trace: 'cut hole back hw.snip cr.shape', bend: 'fold cr.bend cr.angle',
+};
+const GESTURE_OF = { 'ui.ob.can': 'tap', 'ui.ob.cut': 'trace', 'ui.ob.place': 'side', 'ui.ob.look': 'rub', 'ui.ob.look.mouse': 'rub' };
+for (const [g, keys] of Object.entries(GESTURES)) for (const k of keys.split(' ')) GESTURE_OF[`craft.${k}`] = g;
+
 export function createHud(app, { h, btn, t, sfx, layer, icons, openMenu }) {
   const { events, i18n, meta } = app;
   const mounted = new Set();
@@ -10,7 +29,7 @@ export function createHud(app, { h, btn, t, sfx, layer, icons, openMenu }) {
   const tags = h('div.cf-timers');
   const score = h('div.cf-score', { 'aria-hidden': 'true' });
   const combo = h('div.cf-combo', { 'aria-hidden': 'true' });
-  const hintEl = h('p.cf-hint', { role: 'status' });
+  const hintIcon = h('i', { 'aria-hidden': 'true' }), hintText = h('span'), hintEl = h('p.cf-hint', { role: 'status' }, hintIcon, hintText);
   const gesture = h('div.cf-gesture', { 'aria-hidden': 'true' }, h('i'));
   const station = h('div.cf-station', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('span'));
   layer.append(ring, tags, score, combo, gesture, hintEl, station);
@@ -20,7 +39,7 @@ export function createHud(app, { h, btn, t, sfx, layer, icons, openMenu }) {
 
   // ---- dica ----
   let hint = null, hintLeft = 0, quiet = 0;
-  const paintHint = () => { hintEl.textContent = hint ? i18n.t(hint.key, hint.vars) : ''; };
+  const paintHint = () => { hintText.textContent = hint ? i18n.t(hint.key, hint.vars) : ''; hintIcon.innerHTML = GLYPH[GESTURE_OF[hint?.key]] || ''; };
   const setHint = (key, vars, seconds = HINT_SECONDS) => {
     if (!key) { hintLeft = 0; hintEl.classList.remove('on'); return; }
     hint = { key, vars };

@@ -144,9 +144,22 @@ export const labelReady = (canId) => labelEntry(canId).ready;
 // ---------- shader comum: vinco (atributo `crease`, 0 quando ausente) ----------
 function creasePatch(s) {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float crease;\nvarying float vCrease;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrease = crease;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrease;')
-    .replace('#include <map_fragment>', '#include <map_fragment>\nfloat cr = clamp(vCrease, 0., 1.);\ndiffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.25 + .16, vec3(.95)), cr);')
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .5, cr * .6);');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrease;\nfloat creaseHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 9343.7); }\nfloat creaseNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(creaseHash(i), creaseHash(i + vec2(1., 0.)), f.x), mix(creaseHash(i + vec2(0., 1.)), creaseHash(i + 1.), f.x), f.y); }')
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      float cr = clamp(vCrease * 1.8, 0., 1.), bare = 0.; // no centro do vinco a tinta trinca e aparece alumínio; ao lado, uma sombra fina
+      if (cr > .01) {
+        #ifdef USE_MAP
+          vec2 cq = vMapUv * vec2(210., 130.);
+        #else
+          vec2 cq = vRoughnessMapUv * vec2(52., 43.);
+        #endif
+        float cn = creaseNoise(cq) * .65 + creaseNoise(cq * 2.7) * .35;
+        bare = smoothstep(.62, .95, cr * (.62 + .62 * cn));
+        diffuseColor.rgb *= 1. - .3 * smoothstep(.05, .5, cr) * (1. - bare);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .855, .87), bare * .85);
+      }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .36, bare);')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1., bare);');
 }
 /** PET: reflexo especular permanece opaco enquanto o corpo é quase invisível; bordas rasantes ficam mais visíveis. */
 function petPatch(s) {
@@ -165,6 +178,7 @@ function applyTune({ m, spec }) {
   const lo = quality === 'low';
   m.clearcoat = lo ? 0 : spec.clearcoat || 0;
   m.normalMap = lo && !spec.keepNormal ? null : spec.normalMap?.() || null;
+  if (spec.coatNormal) { m.clearcoatNormalMap = lo ? null : spec.coatNormal(); m.clearcoatNormalScale.setScalar(0.16); }
   m.needsUpdate = true;
 }
 
@@ -172,10 +186,11 @@ function applyTune({ m, spec }) {
 export function canMaterial(canId, side = THREE.FrontSide) {
   return memo(`print:${canId}:${side}`, () => {
     const e = labelEntry(canId), paper = e.d.category === 'food';
-    const m = physical({ color: '#e6e6e6', map: e.map, roughnessMap: e.orm, metalnessMap: e.orm, roughness: 1, metalness: 1, clearcoatRoughness: 0.07, envMapIntensity: 1.15, side, shadowSide: THREE.DoubleSide });
+    const m = physical({ color: '#e6e6e6', map: e.map, roughnessMap: e.orm, metalnessMap: e.orm, roughness: 1, metalness: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.25, side, shadowSide: THREE.DoubleSide });
     m.name = `print:${canId}`; m.onBeforeCompile = creasePatch;
     m.normalScale.set(0.55, 0.55);
-    return tune(m, { clearcoat: paper ? 0.25 : 1, normalMap: () => memo('tex:hand:print', () => { const t = handNormal().clone(); t.repeat.set(3, 2); t.needsUpdate = true; return t; }) });
+    const wavy = () => memo('tex:hand:print', () => { const t = handNormal().clone(); t.repeat.set(3, 2); t.needsUpdate = true; return t; });
+    return tune(m, { clearcoat: paper ? 0.25 : 0.75, normalMap: wavy, coatNormal: paper ? null : wavy });
   });
 }
 
@@ -200,7 +215,7 @@ const DEFS = {
   petEdge: () => std({ color: '#dff0ee', roughness: 0.25, metalness: 0, transparent: true, opacity: 0.62 }),
   mesh: () => { const t = meshTextures(); return std({ color: '#d8dbde', roughness: 0.4, metalness: 0.95, alphaMap: t.alpha, alphaTest: 0.5, normalMap: t.normal, side: THREE.DoubleSide }); },
   wood: () => withPhoto(wood('#a8713f', '#5f3717'), 'assets/img/wood.jpg'), woodDark: () => wood('#6d4526', '#2f1a0c'), woodLight: () => wood('#d3a56c', '#9a6a36'),
-  cuttingMat: () => { const c = matTexture(); return std({ map: canvasTex(c), roughness: 0.82, metalness: 0, normalMap: handNormal(), normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 0.38 }); },
+  cuttingMat: () => { const c = matTexture(); return std({ map: canvasTex(c), roughness: 0.82, metalness: 0, normalMap: handNormal(), normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 0.32 }); },
   leather: () => std({ color: '#3a2114', roughness: 0.7, metalness: 0, normalMap: handNormal() }),
   dark: () => std({ color: '#101114', roughness: 0.8, metalness: 0.2 }),
 };

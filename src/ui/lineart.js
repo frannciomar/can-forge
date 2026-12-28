@@ -175,7 +175,7 @@ const HW = {
   bubble: '<path d="M3 23C4 11 10 7 16 7s12 4 13 16z"/><path d="M8 18c1-4 3-6 6-7"/>',
 };
 const FAMILY = {
-  rod: 'rod', wire: 'wire', thread: 'wire', tube: 'wire', screw: 'screw', rivet: 'screw', cylinder: 'tube', canBody: 'tube',
+  rod: 'rod', wire: 'wire', thread: 'wire', tube: 'wire', screw: 'screw', rivet: 'screw', rivets: 'screw', fins: 'gear', bell: 'cone', cylinder: 'tube', canBody: 'tube',
   cone: 'cone', gear: 'gear', propeller: 'prop', turbine: 'gear', mesh: 'mesh', spring: 'spring', tab: 'tab', bubble: 'bubble',
 };
 export function hardwareSymbol(part) {

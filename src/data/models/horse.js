@@ -24,7 +24,7 @@ m.sheet('forelock', 'Topete|Tupé|Forelock', 'fringe', { stock: 'inner', outline
 m.sheet('tail', 'Cauda|Cola|Tail', 'Enrole a base num prego e abra as tiras em leque. Cada fio com uma curva diferente parece natural.|Enrolla la base en un clavo y abre las tiras en abanico. Cada tira con una curva distinta parece natural.|Roll the base around a nail and fan the strips out. Give every strand its own curve so it looks natural.', { stock: 'inner', outline: fringe(2.4, 7.2, 9, { spine: 1.2, taper: 0.35, gap: 0.05, lens: (t) => 6 + 1.6 * Math.sin(t * Math.PI) }), ops: [{ type: 'curl', axis: 'x', radius: -0.75, center: 0 }, { type: 'curl', axis: 'y', radius: -3.6, center: 0.5 }], place: G.axes([0, 9.3, -3.35], [1, 0, 0], [0, 0.35, -1]) }, { group: 'tail' });
 // patas: coxa + canela + casco. trote: diagonal levantada
 const legs = {
-  'fore-r': [[0.85, 7.7, 1.9], [1.15, 4.1, 2.0], [1.15, 1.0, 1.9], 1.15, 'Pata dianteira direita|Pata delantera derecha|Right foreleg'],
+  'fore-r': [[0.92, 7.6, 1.9], [1.15, 4.1, 2.0], [1.15, 1.0, 1.9], 1.05, 'Pata dianteira direita|Pata delantera derecha|Right foreleg'],
   'fore-l': [[-0.85, 7.7, 2.0], [-1.2, 5.0, 4.4], [-1.2, 2.5, 3.0], 1.15, 'Pata dianteira esquerda|Pata delantera izquierda|Left foreleg'],
   'hind-l': [[-0.7, 7.9, -2.6], [-1.2, 4.2, -4.0], [-1.2, 1.03, -3.4], 1.4, 'Pata traseira esquerda|Pata trasera izquierda|Left hind leg'],
   'hind-r': [[0.7, 7.9, -2.6], [1.2, 4.6, -2.3], [1.2, 1.7, -3.9], 1.4, 'Pata traseira direita|Pata trasera derecha|Right hind leg'],
@@ -35,10 +35,13 @@ const tD = ['tubeRod', 'overlap', 'joint', 'glue'], tH = ['capWheel', 'hem', 'dr
 Object.entries(legs).forEach(([k, [a, b, c, r, nm]], i) => {
   const d = G.norm(G.sub(c, b));
   m.sheet(k + '-upper', sfx(nm, 'Coxa da %|Muslo de la %|Upper %'), tU[i], G.tube(a, b, r, 0.52, { up: [Math.sign(a[0]), 0, 0] }));
-  m.sheet(k + '-lower', sfx(nm, 'Canela da %|Caña de la %|Lower %'), tD[i], G.tube(G.sub(b, G.mul(d, 0.35)), c, 0.47, 0.36, { up: [Math.sign(a[0]), 0, 0] }));
+  m.sheet(k + '-lower', sfx(nm, 'Canela da %|Caña de la %|Lower %'), tD[i], G.tube(G.add(b, G.mul(d, 0.3)), c, 0.47, 0.36, { up: [Math.sign(a[0]), 0, 0] }));
+  m.between(k + '-knee', sfx(nm, 'Joelho da %|Rodilla de la %|Joint, %'), 'axle', 'cylinder', [b[0] - 0.43, b[1], b[2]], [b[0] + 0.43, b[1], b[2]], { r: 0.46 }, { material: 'steelDark', action: 'snip' });
   m.between(k + '-hoof', sfx(nm, 'Casco da %|Casco de la %|Hoof, %'), tH[i], 'cylinder', G.add(c, G.mul(d, 0.93)), G.sub(c, G.mul(d, 0.05)), { r: 0.6, r2: 0.42 }, { material: 'plasticBlack' });
 });
-m.sheet('saddle', 'Manta da sela|Mantilla|Saddle cloth', 'softBend', { ...G.strip([[2.03, 7.4], [2.03, 9.97], [-2.03, 9.97], [-2.03, 7.4]], { r: 1.95, hw: 1.35, U: [1, 0, 0], O: [0, 0, -0.4], endR: 0.4 }), stock: 'inner' });
+m.sheet('saddle', 'Manta da sela|Mantilla|Saddle cloth', 'softBend', { ...G.strip([[1.97, 7.4], [1.97, 9.89], [-1.97, 9.89], [-1.97, 7.4]], { r: 1.9, hw: 1.35, U: [1, 0, 0], O: [0, 0, -0.4], endR: 0.4 }), stock: 'inner' });
+m.sheet('saddle-seat', 'Sela|Silla|Saddle', 'Curve primeiro o assento sobre um cabo grosso e só depois levante o cepilho e a patilha.|Curva primero el asiento sobre un mango grueso y solo después levanta el borrén delantero y trasero.|Curve the seat over a thick handle first, and only then raise the pommel and cantle.', { outline: G.smooth([[0.55, -1.25], [1.15, -0.9], [1.5, 0], [1.05, 0.75], [0.35, 1.25], [-0.35, 1.25], [-1.05, 0.75], [-1.5, 0], [-1.15, -0.9], [-0.55, -1.25]], 4), ops: [{ type: 'curl', axis: 'x', radius: -2.1, center: 0 }, { type: 'fold', line: [[-2, 0.8], [2, 0.8]], angle: 38, radius: 0.5 }, { type: 'fold', line: [[2, -0.7], [-2, -0.7]], angle: 38, radius: 0.5 }], label: { u: 0.25, v: 0.5, scale: 0.5 }, place: G.F.top([0, 10.12, -0.4]) });
+m.linePair('stirrup', 'Estribo|Estribo|Stirrup', 'wire', 'wire', [[1.98, 8.6, -0.35], [2.12, 7.6, -0.35], [2.12, 6.3, -0.35], [2.12, 6.1, -0.35], [2.12, 5.7, -0.02], [2.12, 5.45, -0.02], [2.12, 5.45, -0.68], [2.12, 5.7, -0.68], [2.12, 6.1, -0.35]], 0.06, { material: 'brass' });
 m.hw('noseband', 'Focinheira|Muserola|Noseband', 'ring', 'ring', { r: 0.72, t: 0.08 }, G.aim([0, 12.2, 6.5], [0, -0.5, 0.86]), { material: 'brass', ...H });
 m.line('reins', 'Rédeas|Riendas|Reins', 'wire', 'wire', [[0.72, 12.2, 6.5], [1.25, 11.2, 5.2], [1.5, 10.6, 3], [1.1, 10.1, 1.1], [0, 10.15, 0.75], [-1.1, 10.1, 1.1], [-1.5, 10.6, 3], [-1.25, 11.2, 5.2], [-0.72, 12.2, 6.5]], 0.05, { material: 'plasticBlack' });
 export default m.done();

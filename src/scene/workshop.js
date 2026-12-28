@@ -1,13 +1,13 @@
 // Oficina: monta o cenário, as ferramentas vivas, a estante, o cartão do molde e a navegação.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Batch } from './batch.js';
-import { createMaterials, canvas, texture } from './textures.js';
+import { Batch, setDetail } from './batch.js';
+import { createMaterials, canvas, texture, LABEL } from './textures.js';
 import { createRig } from './camera.js';
 import { createInput } from './input.js';
 import { createCues } from './cues.js';
 import { buildStations, canSlots, JARS, makeTool, MAT_R, MAT_Y, MAT_Z, SHELF_Y, PAD, CUTMAT } from './stations.js';
-import { draw } from './tools3d.js';
+import { draw, pile } from './tools3d.js';
 import { CANS } from '../data/cans.js';
 import { canMaterial, labelSpots } from '../render/materials.js';
 
@@ -15,6 +15,7 @@ const V = THREE.Vector3, PI = Math.PI;
 const damp = (l, dt) => 1 - Math.exp(-dt * l);
 
 export function createWorkshop(app) {
+  setDetail(app.settings.quality);
   const mats = createMaterials(), rig = createRig(app), input = createInput(app, rig), cues = createCues(app);
   const st = buildStations(app, mats), { frames, table } = st;
   const ws = { rig, input, cues, frames, table, mats, disc: st.disc, cutMat: st.cutMat, MAT_R, PAD, CUTMAT, tools: {}, tweens: new Set() };
@@ -31,25 +32,30 @@ export function createWorkshop(app) {
   };
 
   /* ---------- ferramentas ---------- */
+  // pos = [x, altura do apoio, z]: a ferramenta desce sozinha até encostar na superfície
+  const low = (o, station) => { const inv = frames[station].matrixWorld.clone().invert(), v = new V(); let m = Infinity; o.updateMatrixWorld(true); o.traverse((c) => { if (!c.isMesh) return; const p = c.geometry.attributes.position; for (let i = 0; i < p.count; i++) m = Math.min(m, v.fromBufferAttribute(p, i).applyMatrix4(c.matrixWorld).applyMatrix4(inv).y); }); return m; };
   const tool = (id, name, station, pos, rot, scale = 1, ...args) => {
-    const o = makeTool(name, mats.std, ...args), home = ws.toWorld(station, pos), hq = ws.quat(station, rot);
-    o.position.copy(home); o.quaternion.copy(hq); o.scale.setScalar(scale); app.scene.add(o); o.updateMatrixWorld(true);
+    const o = makeTool(name, mats.std, ...args), hq = ws.quat(station, rot); o.position.copy(ws.toWorld(station, [pos[0], 0, pos[2]])); o.quaternion.copy(hq); o.scale.setScalar(scale); app.scene.add(o);
+    const home = ws.toWorld(station, [pos[0], pos[1] + 0.006 - low(o, station), pos[2]]); o.position.copy(home); o.updateMatrixWorld(true);
     const t = { id, obj: o, station, home, homeQuat: hq, pos: home.clone(), quat: hq.clone(), busy: false, speed: 14, scale,
       to(p, q) { t.busy = true; t.pos.copy(p); if (q) t.quat.copy(q); }, jump(p, q) { t.to(p, q); o.position.copy(p); if (q) o.quaternion.copy(q); },
-      rest() { t.busy = false; t.pos.copy(home); t.quat.copy(hq); } };
+      rest() { if (t.busy) { const s0 = o.scale.x; ws.tween(0.3, (k) => { if (!t.busy) o.scale.setScalar(THREE.MathUtils.lerp(s0, scale, k)); }); o.userData.open?.(0); } t.busy = false; t.pos.copy(home); t.quat.copy(hq); } };
     return (ws.tools[id] = t);
   };
-  tool('opener', 'opener', 'left', [-11.5, 0.6, 3], [0, 0.5, 0], 0.95);
-  tool('seam', 'knife', 'left', [10.6, 0.5, 14], [-PI / 2 - 0.1, 0, 0.35], 0.8);
-  tool('roller', 'roller', 'left', [8.5, 0, -8.5], [0, -0.25, 0], 0.95);
-  tool('snips', 'snips', 'right', [11.4, 0.6, 6], [0, -0.25, 0], 1);
-  tool('knife', 'knife', 'right', [-11.6, 0.5, 12], [-PI / 2 - 0.1, 0, -0.3], 0.85);
-  tool('wool', 'wool', 'right', [-12.2, 0.1, -2], [0, 0.6, 0], 1);
-  tool('hammer', 'hammer', 'right', [13.2, 0.9, -5.5], [0, -0.5, PI / 2], 0.85);
-  tool('pliers', 'pliers', 'right', [-10.2, 0.6, 5], [0, 0.35, 0], 0.95);
-  tool('glue', 'glue', 'center', [15.4, 5.85, -7.5], [Math.PI, 0, 0], 0.95);
-  tool('spray', 'spray', 'center', [11.5, 9.2, -11], [0, -0.5, 0], 1);
-  { const b = new Batch(mats.std); for (const [f, l] of [['left', [[-11.5, 0, 4, 6, 12], [10, 0, 10, 5, 12], [8.5, 0, -8, 16, 7]]], ['right', [[12, 0, 8, 7, 14], [-12.4, 0, 9, 5, 12], [-12.2, 0, -2, 6, 5], [13, 0, -2, 7, 12], [-11, 0, 8, 6, 13]]], ['center', [[15.4, 0, -7.5, 5, 5], [11.5, 0, -11.5, 7, 7]]]]) { for (const [x, , z, w, d] of l) b.blob(w, d, [x, 0.02, z], 0.8); b.build(frames[f]); } }
+  // esquerda: tudo no fundo da bancada, atrás da lata e da chapa aberta
+  tool('roller', 'roller', 'left', [6.2, 0, -9.7], [0, 0.1, 0], 0.86);
+  tool('opener', 'opener', 'left', [-8.4, 0, -4], [0.05, PI / 2 - 0.12, 0], 0.88);
+  tool('seam', 'knife', 'left', [9.3, 0, -4.7], [-PI / 2 - 0.75, PI / 2, 0, 'YXZ'], 0.72);
+  // direita: nas margens do tapete de corte, fora da área da chapa
+  const M = CUTMAT[1], side = innerWidth > innerHeight ? 1.3 : 0; // em tela larga a chapa comprida fica deitada: abre espaço dos lados
+  tool('snips', 'snips', 'right', [11.9 + side, M, 3.2], [0, 0, 0], 0.94);
+  tool('knife', 'knife', 'right', [-12.2, M, 17.9], [-PI / 2 - 0.75, 0, 0], 0.8);
+  tool('pliers', 'pliers', 'right', [-12 - side, M, -3.2], [0, 0, 0], 0.95);
+  tool('wool', 'wool', 'right', [-11.4, M, -5.4], [0, 0.2, 0], 1);
+  tool('hammer', 'hammer', 'right', [12.6, 0, -9.2], [0.05, -PI / 2, PI / 2], 0.85);
+  tool('glue', 'glue', 'center', [15.6, 0, -8.6], [PI, 0, 0], 0.95);
+  tool('spray', 'spray', 'center', [11, 0, -12.2], [0, -0.35, 0], 1);
+  { const b = new Batch(mats.std); for (const [f, l] of [['left', [[-4.6, -4.4, 11, 3.6], [6, -4.3, 10, 2.8], [6.2, -9.5, 18, 5]]], ['right', [[12.2, 7, 4.4, 15], [-12, 13.4, 3, 11.5], [-11.4, -5.4, 5, 4], [7.6, -9.3, 13, 3], [-12.3, 2, 4, 12]]], ['center', [[15.6, -8.6, 4, 4], [11, -11.6, 5.5, 5.5]]]]) { for (const [x, z, w, d] of l) b.blob(w, d, [x, f === 'right' && z > -7 ? 0.17 : 0.02, z], 0.8); b.build(frames[f]); } }
 
   /* ---------- latas da estante ---------- */
   const slots = canSlots(), canObjs = {}, kraft = new THREE.MeshStandardMaterial({ color: '#8f7350', roughness: 0.95 });
@@ -72,26 +78,26 @@ export function createWorkshop(app) {
 
   /* ---------- potes, garrafa PET, malha, coletor ---------- */
   ws.jars = {};
-  for (const j of JARS) { const b = new Batch(mats.std), g = new THREE.Group(); draw.jar(b, 6, 2.6, null); j.fill(b); b.build(g); g.position.set(...j.pos); frames.left.add(g); ws.jars[j.id] = { ...j, group: g, wob: 0 }; }
-  const prop = (name, station, pos, rot, s = 1) => { const g = makeTool(name, mats.std); g.position.set(...pos); g.rotation.set(...rot); g.scale.setScalar(s); frames[station].add(g); return g; };
-  ws.pet = prop('bottle', 'left', [15, 0, -9.5], [0, 0, 0], 0.85); ws.meshRoll = prop('meshRoll', 'left', [-15, 0, 0.5], [0, 0.5, 0], 0.8);
-  ws.bin = prop('bin', 'left', [14.4, 0, 2.5], [0, 0, 0], 0.85); ws.binRight = prop('bin', 'right', [14.8, 0, 14.5], [0, 0, 0], 0.62);
-  { const b = new Batch(mats.std); for (const j of JARS) b.blob(8, 8, [j.pos[0], 0, j.pos[2] + 0.4], 0.8); b.blob(8, 8, [15, 0, -9.5]); b.blob(12, 10, [-15, 0, 1]); b.blob(13, 13, [14.4, 0, 3]); b.build(frames.left); b.blob(10, 10, [14.8, 0, 14.8]); b.build(frames.right); }
+  for (const j of JARS) { const b = new Batch(mats.std), g = new THREE.Group(); b.name('pote-' + j.id); draw.jar(b, 6, 2.6, LABEL[j.id]); b.name('recheio-' + j.id); j.fill(b); b.build(g, { cast: false }); g.position.set(j.pos[0], 0.012, j.pos[2]); frames.left.add(g); ws.jars[j.id] = { ...j, group: g, wob: 0 }; }
+  const prop = (name, station, pos, rot, s = 1, f = draw[name]) => { const b = new Batch(mats.std), g = new THREE.Group(); b.name(name); f(b); b.build(g); g.name = `prop:${name}`; g.position.set(pos[0], pos[1] + 0.012, pos[2]); g.rotation.set(...rot); g.scale.setScalar(s); frames[station].add(g); return g; };
+  const bin = (b) => { draw.bin(b); b.name('sobras'); pile(b, 'scrap', draw.curl, 1.25); };
+  ws.pet = prop('bottle', 'left', [16.9, 0, -13.4], [0, -0.35, 0], 0.85); ws.meshRoll = prop('meshRoll', 'left', [-14.6, 0, -2.5], [0, 0.12, 0], 0.7);
+  ws.bin = prop('bin', 'left', [14.6, 0, -3.2], [0, 0.5, 0], 0.82, bin); ws.binRight = prop('bin', 'right', [18.2, 0, 13.5], [0, -0.4, 0], 0.72, bin);
+  { const b = new Batch(mats.std); for (const j of JARS) b.blob(8, 8, [j.pos[0], 0, j.pos[2] + 0.4], 0.8); b.blob(8, 8, [16.9, 0, -13.4]); b.blob(9, 6, [-14.6, 0, -2.2]); b.blob(12, 12, [14.6, 0, -2.8]); b.build(frames.left); b.blob(10, 10, [18.2, 0, 13.8]); b.build(frames.right); }
 
   /* ---------- porta-chapas (direita) ---------- */
-  { const b = new Batch(mats.std); b.box(15, 1.2, 5.4, 'wood', '#d8bfa6', [0, 0.6, 0], undefined, [0.3, 0.1]); for (let i = 0; i < 6; i++) b.box(15, 1, 0.25, 'wood', '#b09078', [0, 1.5, -2.3 + i * 0.92]); b.blob(20, 9, [0, 0, 0.4]); const g = new THREE.Group(); g.position.set(1, 0, -12.4); b.build(g); frames.right.add(g); ws.rack = g; }
+  ws.rack = prop('rack', 'right', [0, 0, -14.6], [0, 0, 0]); { const b = new Batch(mats.std); b.blob(20, 9, [0, 0, 0.4]); b.build(ws.rack); }
 
   /* ---------- cartão do molde ---------- */
-  const card = new THREE.Group(); card.position.set(-11.4, 0, -11); card.rotation.y = 0.28; frames.center.add(card);
-  { const b = new Batch(mats.std); b.box(13, 0.9, 3.4, 'wood', '#b09078', [0, 0.45, 0.4], undefined, [0.2, 0.1]); b.box(1, 13, 0.7, 'wood', '#b09078', [0, 6.4, -2.6], [-0.3, 0, 0]); b.box(13, 17, 0.3, 'wood', '#e6d2bd', [0, 9.2, -1.75], [-0.18, 0, 0], [0.2, 0.3]); for (const s of [-1, 1]) b.cyl(0.35, 0.35, 0.4, 'metal', '#d0a24a', [s * 5, 16.6, -2.9], [PI / 2 - 0.18, 0, 0]); b.blob(18, 10, [0, 0, 0]); b.build(card); }
+  const card = prop('easel', 'center', [-12, 0, -11.7], [0, 0.28, 0]); { const b = new Batch(mats.std); b.blob(18, 9, [0, 0, -0.4]); b.build(card); }
   const cardCanvas = canvas(704, 928, (g, w, h) => { g.fillStyle = '#1f4a78'; g.fillRect(0, 0, w, h); }), cardTex = texture(cardCanvas);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(12.1, 15.95), new THREE.MeshBasicMaterial({ map: cardTex, color: '#e9e6df' })); paper.position.set(0, 9.3, -1.52); paper.rotation.x = -0.18; card.add(paper);
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(12.1, 15.95), new THREE.MeshBasicMaterial({ map: cardTex, color: '#e9e6df' })); { const p = new THREE.Vector3(0, 8.95, -0.012).applyEuler(new THREE.Euler(-0.18, 0, 0)); paper.position.set(0, 0.7 + p.y, -0.05 + p.z); } paper.rotation.x = -0.18; card.add(paper);
   ws.centerView = null;
   ws.card = { group: card, paper, canvas: cardCanvas, tex: cardTex, zoomed: false,
     paint(fn) { fn(cardCanvas.getContext('2d'), cardCanvas.width, cardCanvas.height); cardTex.needsUpdate = true; },
     // toque → coordenadas do canvas
     uv(p) { const h = input.raycast(p, paper, false)[0]; return h ? { x: h.uv.x * cardCanvas.width, y: (1 - h.uv.y) * cardCanvas.height } : null; },
-    zoom(on) { ws.card.zoomed = on; if (on) { rig.setFocus('center', { t: [-13.4, 9.2, -11.9], el: 11, az: 18, w: 13.6, h: 18, min: 26 }); rig.goto('center'); } else rig.setFocus('center', ws.centerView); app.audio?.play?.('whoosh', { volume: 0.3 }); } };
+    zoom(on) { ws.card.zoomed = on; if (on) { rig.setFocus('center', { t: [-12.4, 9.4, -13.2], el: 11, az: 16, w: 13.8, h: 18.6, min: 26 }); rig.goto('center'); } else rig.setFocus('center', ws.centerView); app.audio?.play?.('whoosh', { volume: 0.3 }); } };
   ws.setCenterView = (v) => { ws.centerView = v; if (!ws.card.zoomed) rig.setFocus('center', v); };
 
   /* ---------- estante da coleção ---------- */

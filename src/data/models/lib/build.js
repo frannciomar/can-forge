@@ -20,6 +20,7 @@ export function model(id, category, chapter, size, name, blurb, cans) {
       if (d.holes?.length) p.holes = d.holes.map(G.clean);
       p.ops = d.ops || []; p.tool = d.tool || (d.holes?.length || d.stock === 'pet' ? 'knife' : 'snips'); p.glue = d.glue ?? 20 + chapter * 4;
       if (d.group) p.group = d.group;
+      if (d.fine) p.fine = true; // tesselação extra no gráfico leve
       p.place = d.place; p.tip = tipOf(tip);
       parts.push(tidy(p)); return s;
     },
@@ -37,7 +38,7 @@ export function model(id, category, chapter, size, name, blurb, cans) {
     hwPair(pid, nm, tip, type, params, place, x = {}, tip2 = 'pair') {
       const g = x.group;
       m.hw(pid + '-r', named(nm, SIDE[0]), tip, type, params, place, { ...x, group: g && g + 'R' });
-      const pm = params.points ? { ...params, points: params.points.map((p) => [-p[0], p[1], p[2]]) } : params;
+      const pm = params.points ? { ...params, points: params.points.map((p) => (p.length > 3 ? [-p[0], p[1], p[2], -p[3], p[4], p[5]] : [-p[0], p[1], p[2]])) } : params;
       m.hw(pid + '-l', named(nm, SIDE[1]), tip2, type, pm, G.mirrorPlace(place), { ...x, group: g && g + 'L' });
     },
     // cilindro/eixo entre dois pontos
@@ -50,6 +51,9 @@ export function model(id, category, chapter, size, name, blurb, cans) {
     // fio/arame com pontos já em coordenadas do modelo
     line(pid, nm, tip, type, points, r, x = {}) { m.hw(pid, nm, tip, type, { points, r }, { pos: [0, 0, 0], rot: [0, 0, 0] }, { action: 'bend', material: 'steel', ...x }); },
     linePair(pid, nm, tip, type, points, r, x = {}) { m.hwPair(pid, nm, tip, type, { points, r }, { pos: [0, 0, 0], rot: [0, 0, 0] }, { action: 'bend', material: 'steel', ...x }); },
+    // rebites/parafusos sobre uma ou mais chapas: points no mundo com normal (ver studs em shapes.js)
+    studs(pid, nm, tip, points, r = 0.09, x = {}) { m.hw(pid, nm, tip, 'rivets', { points, r, ...(x.bolt ? { bolt: true } : {}), ...(x.port ? { port: true } : {}) }, { pos: [0, 0, 0], rot: [0, 0, 0] }, { action: 'punch', material: 'steel', ...x }); },
+    studsPair(pid, nm, tip, points, r = 0.09, x = {}) { m.hwPair(pid, nm, tip, 'rivets', { points, r, ...(x.bolt ? { bolt: true } : {}), ...(x.port ? { port: true } : {}) }, { pos: [0, 0, 0], rot: [0, 0, 0] }, { action: 'punch', material: 'steel', ...x }); },
     done() { return JSON.parse(JSON.stringify({ id, category, chapter, difficulty: chapter, name: m.name, blurb: m.blurb, size, suggestedCans: cans, groups, parts })); },
   };
   return m;

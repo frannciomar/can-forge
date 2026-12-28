@@ -39,8 +39,10 @@ function guideMaterial(kind) {
 }
 const kerfMaterial = () => { // fenda escura com os dois lábios de metal vivo
   if (!dashTex.has('kerf')) {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 16; const g = c.getContext('2d'); g.fillStyle = '#f7f9fb'; g.fillRect(0, 0, 4, 16); g.fillStyle = '#08090a'; g.fillRect(0, 4, 4, 8);
-    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+    const c = document.createElement('canvas'); c.width = 256; c.height = 32; const g = c.getContext('2d'), r = rng('kerf');
+    // lábio claro com dentes de tesoura irregulares, sombra do lado de dentro, fundo escuro
+    for (let x = 0; x < 256; x++) { const j = Math.sin((x / 256) * Math.PI * 16) * 0.9 + (r() - 0.5) * 1.1, a = 7 + j, b = 25 + Math.sin((x / 256) * Math.PI * 12 + 1) * 0.9 + (r() - 0.5) * 1.1; g.fillStyle = '#eef2f5'; g.fillRect(x, 0, 1, 32); g.fillStyle = '#8d959c'; g.fillRect(x, a - 2.5, 1, b - a + 5); g.fillStyle = '#0a0b0d'; g.fillRect(x, a, 1, b - a); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(0.12, 1); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
     dashTex.set('kerf', new THREE.MeshBasicMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide }));
   }
   return dashTex.get('kerf');
@@ -51,7 +53,7 @@ export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium' 
   const outline = clean(part.outline, true), holes = (part.holes || []).map((h) => clean(h, false));
   const bbox = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const [x, y] of outline) { bbox.minX = Math.min(bbox.minX, x); bbox.maxX = Math.max(bbox.maxX, x); bbox.minY = Math.min(bbox.minY, y); bbox.maxY = Math.max(bbox.maxY, y); }
-  const def = createDeformer(ops, bbox), lines = cutLines(ops, bbox, quality);
+  const def = createDeformer(ops, bbox), lines = cutLines(ops, bbox, part.fine && quality === 'low' ? 'medium' : quality); // part.fine: casco e convés precisam casar também no leve
   const tile = stock === 'mesh' ? 0.55 : 7, toUV = stock === 'pet' || stock === 'mesh' ? (x, y) => [x / tile, y / tile] : labelMapper(part, canId, bbox);
 
   // ---- superfície ----
@@ -131,7 +133,11 @@ export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium' 
       const geo = new THREE.ShapeGeometry(s), pp = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < pp.count; i++) uv.setXY(i, ...toUV(pp.getX(i), pp.getY(i)));
       const o = new THREE.Group(); mats.forEach((mt) => { const q = new THREE.Mesh(geo, mt); q.receiveShadow = true; o.add(q); }); waste.add(o); return o;
     };
-    const frame = piece(rect, outline), plugs = holes.map((h) => piece([...h].reverse()));
+    const frame = piece(rect, outline); { // aresta viva do retalho: filete de metal na volta da chapa
+      const q = 0.045, s = new THREE.Shape(V2(rect)); s.holes.push(new THREE.Path(V2([[rect[0][0] + q, rect[0][1] + q], [rect[3][0] + q, rect[3][1] - q], [rect[2][0] - q, rect[2][1] - q], [rect[1][0] - q, rect[1][1] + q]])));
+      const o = new THREE.Mesh(new THREE.ShapeGeometry(s).translate(0, 0, 0.012), getMaterial('edge')); o.receiveShadow = true; frame.add(o);
+    }
+    const plugs = holes.map((h) => piece([...h].reverse()));
     const all = [outline, ...holes].map((l) => { const c = splitLoop(l, [], 0.35); c.push(c[0]); return c; });
     const guides = all.map((l) => ribbon(l, 0.075, 0.012, guideMaterial('cut'), false)), kerfs = all.map((l) => ribbon(l, 0.13, 0.016, kerfMaterial(), false));
     return { waste, frame, plugs, guides, kerfs };

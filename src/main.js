@@ -21,6 +21,8 @@ const app = { canvas: document.getElementById('c'), events, save, i18n, settings
 
 async function boot() {
   app.gfx = createGfx(app);
+  // primeira abertura em GPU modesta começa no gráfico leve
+  if (app.gfx.weak && save.get('quality', null) === null) settings.quality = 'low';
   app.audio = createAudio(app);
   app.workshop = createWorkshop(app);
   app.meta = createMeta(app);

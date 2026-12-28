@@ -4,7 +4,7 @@ const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
 export function createAudio(app) {
   const AC = window.AudioContext || window.webkitAudioContext;
-  let ctx = null, master, dry, wet, white, brown, ambience = null;
+  let ctx = null, master, dry, wet, echo, white, brown, crackle, ambience = null;
   const loops = new Map();
   const lastAt = new Map();
   let nextNote = 0, nextRoom = 0;
@@ -24,6 +24,12 @@ export function createAudio(app) {
       out.getChannelData(0).set(d.subarray(0, d.length - f));
       return out;
     }
+    return buf;
+  };
+  // estalinhos esparsos: atrás de um filtro ressonante viram chapa estalando, catraca, grão de lixa
+  const crackleBuffer = () => {
+    const sr = ctx.sampleRate, buf = ctx.createBuffer(1, sr * 3, sr), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length;) { const a = rnd(0.25, 1) * (Math.random() < 0.5 ? -1 : 1); for (let k = 0; k < 40 && i + k < d.length; k++) d[i + k] = a * Math.exp(-k / 9) * (Math.random() * 0.6 + 0.4); i += sr * rnd(0.014, 0.075) | 0; }
     return buf;
   };
   const roomImpulse = () => {
@@ -53,18 +59,25 @@ export function createAudio(app) {
     wet = ctx.createGain(); wet.gain.value = 0.22;
     const conv = ctx.createConvolver(); conv.buffer = roomImpulse();
     wet.connect(conv).connect(master);
+    // eco macio em estéreo para as notas (sineta, combo, caixinha de música)
+    echo = ctx.createGain(); echo.gain.value = 0.3;
+    const dl = ctx.createDelay(1), dr = ctx.createDelay(1), fb = ctx.createGain(), damp = ctx.createBiquadFilter(), merge = ctx.createChannelMerger(2);
+    dl.delayTime.value = 0.29; dr.delayTime.value = 0.31; fb.gain.value = 0.34; damp.type = 'lowpass'; damp.frequency.value = 2600;
+    echo.connect(damp).connect(dl); dl.connect(dr).connect(fb).connect(damp); dl.connect(merge, 0, 0); dr.connect(merge, 0, 1); merge.connect(master); merge.connect(wet);
     white = noiseBuffer(2, false);
     brown = noiseBuffer(6, true);
+    crackle = crackleBuffer();
     return true;
   };
 
   // ---- blocos ----
-  const out = (pan = 0, send = 1) => {
+  const out = (pan = 0, send = 1, ring = 0) => {
     const g = ctx.createGain();
     let tail = g;
     if (pan && ctx.createStereoPanner) { tail = ctx.createStereoPanner(); tail.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(tail); }
     tail.connect(dry);
     if (send) { const s = ctx.createGain(); s.gain.value = send; tail.connect(s).connect(wet); }
+    if (ring) { const e = ctx.createGain(); e.gain.value = ring; tail.connect(e).connect(echo); }
     return g;
   };
   const env = (param, t, peak, attack, decay) => {
@@ -103,6 +116,7 @@ export function createAudio(app) {
       noise(d, t + 0.058, { dur: 0.012, gain: 0.5 * v, f: 5200 * p, q: 0.8 });
       tone(d, t + 0.058, { f: 310 * p, f2: 150, dur: 0.03, gain: 0.22 * v });
       metal(d, t + 0.06, { f: rnd(2300, 2700) * p, dur: 0.11, gain: 0.05 * v });
+      tone(d, t + 0.062, { f: rnd(560, 700) * p, f2: 430 * p, dur: 0.09, gain: 0.035 * v }); // a folha inteira responde
     },
     scrape(d, t, v, p) {
       noise(d, t, { dur: 0.2, gain: 0.16 * v, f: 2600 * p, f2: 5200 * p, q: 5, attack: 0.05 });
@@ -118,6 +132,7 @@ export function createAudio(app) {
       }
       tone(d, at, { f: 240 * p, f2: 120, dur: 0.07, gain: 0.3 * v });
       metal(d, at, { f: 760 * p, dur: 0.16, gain: 0.05 * v, bright: 0.8 });
+      tone(d, at + 0.01, { f: rnd(330, 390) * p, f2: rnd(520, 600) * p, dur: 0.12, gain: 0.05 * v, attack: 0.012 }); // chapa tensionada: o tom sobe ao assentar
     },
     tap(d, t, v, p) {
       noise(d, t, { dur: 0.008, gain: 0.35 * v, f: 3800, q: 0.7 });
@@ -156,6 +171,7 @@ export function createAudio(app) {
       const step = PENTA[Math.min(PENTA.length - 1, Math.max(0, o.step ?? 0))];
       const f = 523.25 * Math.pow(2, step / 12) * p;
       tone(d, t, { f, dur: 0.42, gain: 0.13 * v });
+      if (step >= 9) tone(d, t + 0.05, { f: f * 1.5, dur: 0.36, gain: 0.05 * v }); // combo alto ganha uma quinta
       tone(d, t, { f: f * 3.93, dur: 0.12, gain: 0.04 * v });
       noise(d, t, { dur: 0.004, gain: 0.08 * v, f: 5000 });
     },
@@ -166,6 +182,8 @@ export function createAudio(app) {
         tone(d, at, { f: f * 3.93, dur: 0.25, gain: 0.035 * v });
         metal(d, at, { f: f * 4, dur: 0.09, gain: 0.01 * v });
       });
+      [0, 7, 12, 16].forEach((s) => tone(d, t + 0.42, { f: 196 * Math.pow(2, s / 12) * p, dur: 2.1, gain: 0.04 * v, attack: 0.22, type: 'triangle' })); // acorde que sustenta
+      for (let i = 0; i < 6; i++) metal(d, t + 0.62 + i * rnd(0.05, 0.1), { f: rnd(3200, 5200), dur: 0.16, gain: 0.008 * v });
     },
     whoosh(d, t, v, p) { noise(d, t, { dur: 0.22, gain: 0.13 * v, f: 420 * p, f2: 1500 * p, q: 0.9, attack: 0.09 }); },
     clink(d, t, v, p) {
@@ -200,26 +218,29 @@ export function createAudio(app) {
   // nivelamento medido em renderização offline
   const TRIM = { scrape: 2.8, roll: 2.6, whoosh: 2.5, paper: 2.2, spin: 2, sand: 1.5, clink: 1.2 };
 
+  const RING = { ding: 0.7, combo: 0.8, success: 0.7 }; // quanto cada som manda para o eco
+
   // laços contínuos: ruído filtrado cuja intensidade o gesto controla
+  // f2/q2/g2: segunda banda (corpo da chapa ou da madeira). ck: estalinhos [ganho, frequência, q, ritmo]
   const LOOPS = {
-    scrape: { f: 3400, q: 4, gain: 0.286, wob: 11, depth: 0.35 },
-    sand:   { f: 5600, q: 0.8, gain: 0.352, wob: 7, depth: 0.6 },
-    roll:   { f: 320, q: 0.9, gain: 0.924, wob: 5, depth: 0.3 },
-    spin:   { f: 2300, q: 7, gain: 0.264, wob: 15, depth: 0.8 },
-    crease: { f: 2600, q: 5, gain: 0.198, wob: 23, depth: 0.9 },
-    snip:   { f: 5200, q: 2.5, gain: 0.22, wob: 9, depth: 0.7 },
+    scrape: { f: 3400, q: 4, gain: 0.286, wob: 11, depth: 0.35, f2: 1250, q2: 7, g2: 0.5, ck: [0.8, 4200, 6, 1.1] },
+    sand:   { f: 5600, q: 0.8, gain: 0.352, wob: 7, depth: 0.6, f2: 1500, q2: 1.2, g2: 0.3, ck: [0.35, 7200, 3, 1.6] },
+    roll:   { f: 320, q: 0.9, gain: 0.924, wob: 5, depth: 0.3, f2: 920, q2: 9, g2: 0.45, ck: [0.55, 1700, 9, 0.7] },
+    spin:   { f: 2300, q: 7, gain: 0.264, wob: 15, depth: 0.8, f2: 640, q2: 3, g2: 0.35, ck: [0.9, 3100, 10, 1] },
+    crease: { f: 2600, q: 5, gain: 0.198, wob: 23, depth: 0.9, f2: 780, q2: 8, g2: 0.6, ck: [2.2, 2300, 7, 0.9] },
+    snip:   { f: 5200, q: 2.5, gain: 0.22, wob: 9, depth: 0.7, f2: 1900, q2: 6, g2: 0.4, ck: [1.1, 3600, 8, 0.8] },
   };
   const startLoop = (name) => {
     const c = LOOPS[name] || LOOPS.scrape;
-    const s = ctx.createBufferSource(); s.buffer = white; s.loop = true;
-    const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = c.f; b.Q.value = c.q;
+    const band = (buf, f, q, rate = 1) => { const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.playbackRate.value = rate; const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; src.connect(b); src.start(0, Math.random() * 1.8); return [src, b]; };
     const am = ctx.createGain(); am.gain.value = 1 - c.depth / 2;
     const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = c.wob * rnd(0.9, 1.1);
-    const lg = ctx.createGain(); lg.gain.value = c.depth / 2; lfo.connect(lg).connect(am.gain);
+    const lg = ctx.createGain(); lg.gain.value = c.depth / 2; lfo.connect(lg).connect(am.gain); lfo.start();
     const g = ctx.createGain(); g.gain.value = 0;
-    s.connect(b).connect(am).connect(g).connect(out(0, 0.5));
-    s.start(); lfo.start();
-    return { c, s, b, lfo, g };
+    const [s, b] = band(white, c.f, c.q), [s2, b2] = band(white, c.f2, c.q2), [s3, b3] = band(crackle, c.ck[1], c.ck[2], c.ck[3] * rnd(0.92, 1.08));
+    const g2 = ctx.createGain(), g3 = ctx.createGain(); g2.gain.value = c.g2; g3.gain.value = c.ck[0];
+    b.connect(am); b2.connect(g2).connect(am); b3.connect(g3).connect(g); am.connect(g).connect(out(0, 0.5));
+    return { c, g, tunes: [[b, c.f], [b2, c.f2], [b3, c.ck[1]]], srcs: [s, s2, s3, lfo] };
   };
 
   const startAmbience = () => {
@@ -249,7 +270,8 @@ export function createAudio(app) {
       const roots = [0, -3, -7, -5];
       const root = 261.63 * Math.pow(2, roots[phrase % 4] / 12);
       const n = 2 + (Math.random() * 3 | 0);
-      const d = out(rnd(-0.4, 0.4), 2.2);
+      const d = out(rnd(-0.4, 0.4), 1.8, 1.1);
+      if (Math.random() < 0.55) for (const s of [0, 7, 16]) tone(d, t + 0.02, { f: root / 2 * Math.pow(2, s / 12), dur: 5, gain: 0.011, attack: 1.4 }); // cama de acorde bem baixa
       for (let i = 0; i < n; i++) {
         const f = root * Math.pow(2, PENTA[Math.random() * 7 | 0] / 12) * (Math.random() < 0.35 ? 2 : 1);
         const at = t + 0.05 + i * rnd(0.34, 0.62);
@@ -278,7 +300,7 @@ export function createAudio(app) {
       if (t - (lastAt.get(name) ?? -1) < 0.028) return; // dois módulos pedindo o mesmo som
       lastAt.set(name, t);
       const pitch = (opts.pitch ?? 1) * (name === 'combo' || name === 'ding' || name === 'success' ? 1 : rnd(0.94, 1.06));
-      SOUNDS[name](out(opts.pan || 0), t + 0.002, (opts.volume ?? 1) * (TRIM[name] ?? 1), pitch, opts);
+      SOUNDS[name](out(opts.pan || 0, 1, RING[name] || 0), t + 0.002, (opts.volume ?? 1) * (TRIM[name] ?? 1), pitch, opts);
     },
     // opts: {intensity 0..1, pitch}; chamar de novo com on=true só ajusta
     loop(name, on, opts = {}) {
@@ -288,11 +310,12 @@ export function createAudio(app) {
       if (on) {
         if (!l) { l = startLoop(name); loops.set(name, l); }
         l.g.gain.setTargetAtTime(l.c.gain * (opts.intensity ?? opts.volume ?? 1), t, 0.03);
-        l.b.frequency.setTargetAtTime(l.c.f * (opts.pitch ?? 1), t, 0.05);
+        const k = (opts.pitch ?? 1) * (0.9 + 0.2 * Math.min(1, opts.intensity ?? opts.volume ?? 0.5)); // mais força, som mais claro
+        for (const [b, f] of l.tunes) b.frequency.setTargetAtTime(f * k, t, 0.05);
       } else if (l) {
         loops.delete(name);
         l.g.gain.setTargetAtTime(0, t, 0.04);
-        l.s.stop(t + 0.3); l.lfo.stop(t + 0.3);
+        for (const x of l.srcs) x.stop(t + 0.3);
       }
     },
     unlock() {

@@ -14,7 +14,7 @@ export function createRig(app) {
   const home = {
     left: { t: [0, 9, -7], el: 33, az: 0, w: 34, h: 46, min: 62 },
     center: { t: [0, 8, -5], el: 34, az: 0, w: 33, h: 46, min: 60 },
-    right: { t: [0, 7, -4], el: 38, az: 0, w: 33, h: 46, min: 60 },
+    right: { t: [0, 7, -4], el: 38, az: 0, w: 37, h: 46, min: 60 },
   };
   const focus = { left: null, center: null, right: null };
   const cur = {};

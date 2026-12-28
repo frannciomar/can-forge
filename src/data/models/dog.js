@@ -31,16 +31,17 @@ m.sheet('neck', 'Pescoço|Cuello|Neck', 'cone', G.tube([0, 5.6, 2.1], [0, 8.5, 3
 m.sheet('skull', 'Cabeça|Cabeza|Head', 'curl', G.tube([0, 9, 2.5], [0, 8.95, 4.75], 1.25, 1.2), H);
 m.sheet('skull-back', 'Nuca|Nuca|Back of the head', 'dome', cap([0, 9, 2.52], [0, 0, -1], 1.25, 0.5), H);
 m.sheet('brow', 'Testa|Frente|Brow', 'dome', cap([0, 8.95, 4.73], [0, 0, 1], 1.2, 0.55), H);
-m.sheet('muzzle', 'Focinho|Hocico|Muzzle', 'overlap', G.tube([0, 8.6, 4.7], [0, 8.4, 6.7], 0.8, 0.66), H);
-m.sheet('muzzle-cap', 'Ponta do focinho|Punta del hocico|Muzzle tip', 'hem', { ...cap([0, 8.4, 6.68], [0, -0.1, 1], 0.66, 0.25), stock: 'inner' }, H);
-m.hw('nose', 'Nariz|Nariz|Nose', 'knob', 'knob', { r: 0.34 }, G.F.front([0, 8.65, 6.95]), { material: 'plasticBlack', ...H });
+m.sheet('muzzle', 'Focinho|Hocico|Muzzle', 'overlap', G.tube([0, 8.76, 4.75], [0, 8.5, 6.7], 0.8, 0.66), H);
+m.sheet('muzzle-cap', 'Ponta do focinho|Punta del hocico|Muzzle tip', 'hem', { ...cap([0, 8.5, 6.68], [0, -0.13, 1], 0.67, 0.32), stock: 'inner' }, H);
+m.hw('nose', 'Nariz|Nariz|Nose', 'knob', 'knob', { r: 0.34 }, G.aim([0, 8.72, 6.78], [0, 0.3, 1]), { material: 'plasticBlack', ...H });
 const ear = { outline: G.smooth([[-0.55, 0], [0.55, 0], [0.95, 1.1], [0.75, 2.1], [0.1, 2.75], [-0.6, 2.1], [-0.85, 1.1]], 4),
   ops: [{ type: 'curl', axis: 'y', radius: -2.6, center: 0.6 }, { type: 'dome', rx: 2, ry: 1000, depth: 0.7 }],
   place: G.axes([1.0, 9.95, 3.35], [0, 0, 1], [0.42, -0.9, 0]) };
 m.sheetPair('ear', 'Orelha|Oreja|Ear', 'softBend', ear);
 for (const p of m.parts.slice(-2)) p.group = 'head';
-m.hwPair('eye', 'Olho|Ojo|Eye', 'Olhos no mesmo nível e um pouco à frente deixam o cão atento. Marque os dois furos antes de furar.|Ojos al mismo nivel y algo adelantados dan una mirada atenta. Marca los dos agujeros antes de perforar.|Level eyes set slightly forward give an alert look. Mark both holes before you punch.', 'rivet', { r: 0.27 }, G.aim([0.62, 9.4, 5.0], [0.45, 0.25, 1]), { material: 'plasticBlack', action: 'punch' });
+m.hwPair('eye', 'Olho|Ojo|Eye', 'Olhos no mesmo nível e um pouco à frente deixam o cão atento. Marque os dois furos antes de furar.|Ojos al mismo nivel y algo adelantados dan una mirada atenta. Marca los dos agujeros antes de perforar.|Level eyes set slightly forward give an alert look. Mark both holes before you punch.', 'rivet', { r: 0.27, ring: 'plasticWhite' }, G.aim([0.62, 9.4, 5.0], [0.45, 0.25, 1]), { material: 'plasticBlack', action: 'punch' });
 for (const p of m.parts.slice(-2)) p.group = 'head';
 m.hw('collar', 'Coleira|Collar|Collar', 'ring', 'ring', { r: 1.24, t: 0.17 }, G.aim([0, 7.25, 2.9], [0, 0.9, 0.43]), { material: 'rubber' });
+m.hw('tag', 'Plaquinha|Chapita|Name tag', 'tab', 'tab', { s: 0.95 }, G.aim([0, 6.58, 4.27], [0, 0.12, 1]), { material: 'brass', action: 'twist' });
 m.sheet('tail', 'Rabo|Cola|Tail', 'tubeRod', G.tube([0, 5.6, -3.2], [0, 8.6, -4.8], 0.34, 0.1, { up: [0, 0, -1] }), { group: 'tail' });
 export default m.done();

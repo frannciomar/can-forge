@@ -29,10 +29,12 @@ const jag = (s, n, d) => { // serrilha as bordas livres (primeira e última) de 
 const HA = [[1.0, 13.1, 3.2], [1.0, 13.9, 3.2], [0.5, 14.5, 3.2], [-0.5, 14.5, 3.2], [-1.0, 13.9, 3.2], [-1.0, 13.1, 3.2]], hb = (k, z, y) => HA.map(([x, q]) => [x * k, y + (q - 13.1) * k, z]);
 m.sheet('head', 'Cabeça com dentes|Cabeza con dientes|Head with teeth', 'Os dentes nascem da borda da peça: recorte triângulos pequenos antes de dobrar o focinho.|Los dientes nacen del borde de la pieza: recorta triángulos pequeños antes de doblar el hocico.|The teeth grow from the edge itself: snip small triangles before folding the snout.', jag(G.loft(HA, hb(0.52, 7.9, 13.0), { base: 2, radius: 0.1 }), 9, 0.32));
 m.sheet('snout', 'Focinho|Hocico|Snout', 'dryFit', { stock: 'inner', outline: hb(0.52, 0, 13.0).map(([x, y]) => [x, y]), holes: [G.ellipse(0.1, 0.13, 10, 0.24, 13.42), G.ellipse(0.1, 0.13, 10, -0.24, 13.42)], ops: [], place: G.F.front([0, 0, 7.88]) });
-const JA = [[-0.9, 13.05, 3.3], [-0.65, 12.55, 3.3], [0.65, 12.55, 3.3], [0.9, 13.05, 3.3]], JB = JA.map(([x, y]) => [x * 0.5, 12.15 + (y - 13.05) * 0.5, 7.3]);
+const JW = [[-0.9, 0], [-0.65, -0.5], [0.65, -0.5], [0.9, 0]], JA = JW.map(([x, y]) => [x * 0.86, 12.8 + y * 0.86, 4.42]), JB = JW.map(([x, y]) => [x * 0.5, 12.15 + y * 0.5, 7.3]);
 m.sheet('jaw', 'Mandíbula|Mandíbula|Lower jaw', 'joint', jag(G.loft(JA, JB, { base: 1, radius: 0.1 }), 8, 0.26), { group: 'jaw' });
+m.sheet('tongue', 'Língua bífida|Lengua bífida|Forked tongue', 'cutCurve', { stock: 'inner', outline: G.clean([[-0.3, 0], [0.3, 0], [0.26, 2.5], [0.5, 4.0], [0, 3.05], [-0.5, 4.0], [-0.26, 2.5]]), ops: [{ type: 'curl', axis: 'y', radius: 5, center: 2.2 }], place: G.axes([0, 12.2, 5.7], [-1, 0, 0], [0, -0.1625, 1]) }, { group: 'jaw' });
+m.parts.at(-1).place = G.axes([0, 12.38, 4.62], [-1, 0, 0], [0, -0.1625, 1]);
 m.sheetPair('horn', 'Chifre|Cuerno|Horn', 'cone', { stock: 'inner', ...G.tube([0.62, 14.1, 3.7], [1.5, 15.9, 1.2], 0.36, 0.05) });
-m.hwPair('eye', 'Olho|Ojo|Eye', 'knob', 'rivet', { r: 0.27 }, G.aim([0.84, 13.95, 4.7], [1, 0.45, 0.35]), { material: 'plasticRed', action: 'punch' });
+m.hwPair('eye', 'Olho|Ojo|Eye', 'knob', 'rivet', { r: 0.27, ring: 'brass' }, G.aim([0.84, 13.95, 4.7], [1, 0.45, 0.35]), { material: 'plasticRed', action: 'punch' });
 m.sheetPair('crest', 'Crista lateral|Cresta lateral|Cheek frill', 'fringe', { outline: G.clean([[0, -0.5], [1.7, -1.1], [1.15, -0.35], [2.2, 0.0], [1.3, 0.45], [1.9, 1.2], [0, 0.7]]), ops: [{ type: 'curl', axis: 'x', radius: 3, center: 0 }], place: G.axes([0.92, 13.6, 3.5], [0.6, 0.05, -0.8], [0, 1, 0]) });
 // asas: braço de arame + membrana com nervuras. local x=-vão, y=frente
 const el = 38 * G.D, WP = { pos: [1.05, 7.9, 1.5] }, sx = [Math.cos(el), Math.sin(el), 0], pt = -15 * G.D, wn = [-Math.sin(el), Math.cos(el), 0], fw = G.add(G.mul([0, 0, 1], Math.cos(pt)), G.mul(wn, Math.sin(pt))), up = G.add(G.mul(wn, Math.cos(pt)), [0, 0, -Math.sin(pt)]), W3 = (s, f, h = 0) => G.add(G.add(WP.pos, G.mul(sx, s)), G.add(G.mul(fw, f), G.mul(up, h)));
@@ -51,10 +53,10 @@ m.sheet('spikes-back', 'Espinhos do dorso|Púas del dorso|Back spikes', 'cutStra
 const nk = [[0, 9.0, 4.0], [0, 12.4, 3.5]], nv = G.norm(G.sub(nk[0], nk[1]));
 m.sheet('spikes-neck', 'Espinhos do pescoço|Púas del cuello|Neck spikes', 'gloves', { stock: 'inner', outline: spikes(6, 0.72, 0.8, 1.2), ops: [{ type: 'curl', axis: 'x', radius: 1e4, center: 0 }], place: G.axes([0, 10.75, 3.0], nv, [0, 0.1, -1]) });
 const legU = (id, nm, tip, a, b, r, q, t2) => m.sheetPair(id, nm, tip, G.tube(a, b, r, q, { up: [1, 0, 0] }), {}, t2);
-legU('thigh', 'Coxa|Muslo|Thigh', 'cone', [0.72, 5.75, -2.35], [2.15, 2.9, -0.9], 1.2, 0.62, 'pair');
-legU('shin', 'Canela|Espinilla|Shin', 'tubeRod', [2.15, 3.1, -0.75], [2.25, 0.55, -2.2], 0.6, 0.4, 'mirror');
+legU('thigh', 'Coxa|Muslo|Thigh', 'cone', [0.55, 5.6, -2.3], [2.15, 2.9, -0.9], 1.0, 0.62, 'pair');
+legU('shin', 'Canela|Espinilla|Shin', 'tubeRod', [2.15, 3.1, -0.75], [2.23, 1.0, -1.95], 0.54, 0.4, 'mirror');
 legU('foreleg', 'Braço|Brazo|Upper foreleg', 'overlap', [0.85, 6.7, 2.6], [2.15, 3.2, 2.1], 1.08, 0.52, 'pair');
-legU('forearm', 'Antebraço|Antebrazo|Lower foreleg', 'curl', [2.12, 3.45, 2.05], [2.2, 0.55, 3.4], 0.54, 0.38, 'glue');
+legU('forearm', 'Antebraço|Antebrazo|Lower foreleg', 'curl', [2.12, 3.45, 2.05], [2.18, 1.1, 3.14], 0.54, 0.38, 'glue');
 const paw = { stock: 'inner', outline: G.clean([[-0.45, -0.6], [0.45, -0.6], [0.6, 0.5], [1.05, 1.5], [0.45, 0.95], [0.12, 1.85], [0, 1.0], [-0.12, 1.85], [-0.45, 0.95], [-1.05, 1.5], [-0.6, 0.5]]), ops: [{ type: 'curl', axis: 'y', radius: -2.6, center: -0.4 }, { type: 'dome', rx: 1, ry: 1000, depth: 0.25 }] };
 m.sheetPair('foot-b', 'Pata traseira|Pata trasera|Hind claw', 'cutCurve', { ...paw, place: G.axes([2.25, 0.95, -2.1], [-1, 0, 0], [0.1, 0, 1]) }, {}, 'hem');
 m.sheetPair('foot-f', 'Pata dianteira|Pata delantera|Fore claw', 'gloves', { ...paw, place: G.axes([2.2, 0.95, 3.45], [-1, 0, 0], [0.1, 0, 1]) }, {}, 'pair');

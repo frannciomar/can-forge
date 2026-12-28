@@ -36,7 +36,7 @@ export function disposeTree(root) { root?.traverse((o) => o.userData?.api?.dispo
 
 export const isPortrait = () => innerWidth < innerHeight;
 
-// sobras de corte: ficam ao lado do tapete até serem tocadas
+// sobras de corte: ficam na frente do tapete, na madeira, até serem tocadas
 export function createScraps(ctx) {
   const { app, ws } = ctx, list = [];
   const colors = (canId, stock) => stock === 'pet' ? getMaterial('pet') : stock === 'mesh' ? getMaterial('mesh') : canMaterial(canId);
@@ -52,8 +52,8 @@ export function createScraps(ctx) {
     add(canId, stock, from) {
       const o = piece(canId, stock); o.position.copy(from); app.scene.add(o);
       if (app.meta?.assist?.autoScrap || list.length >= 5) { api.collect({ o }); return; }
-      const k = list.length, spot = ws.toWorld('right', [12.2 + (k % 2) * 1.8, 0.35, 11 - k * 2.1]), it = { o };
-      ws.fly(o, spot, { sec: 0.55, quat: ws.quat('right', [-Math.PI / 2 + 0.15, 0, k * 1.1]), lift: 5 });
+      const k = list.length, spot = ws.toWorld('right', [((k % 3) - 1) * 5 - 2.1, 0.05, 27 + Math.floor(k / 3) * 2.6]), it = { o };
+      ws.fly(o, spot, { sec: 0.55, quat: ws.quat('right', [-Math.PI / 2, 0, ((k * 2) % 3 - 1) * 0.12]), lift: 5 });
       it.off = ws.input.add({ obj: o, station: 'right', px: 30, priority: 1, tap: () => api.collect(it) }); list.push(it);
     },
     collect(it) {

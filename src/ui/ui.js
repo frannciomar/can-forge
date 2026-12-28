@@ -269,7 +269,7 @@ export function createUI(app) {
             btn('cf-plate.main', [h('strong', null, t('story')), h('span', null, sub)], goStory, {}, 'can-open'),
             btn('cf-plate', [h('strong', null, t('creator')), h('span', null, t('creator.sub'))], startCreator, {}, 'clink')),
           settingsBlock(),
-          h('p.cf-credits', null, t('credits', { name: 'Franciomar Silva' }) + ' · BETA 1.0')));
+          h('p.cf-credits', null, t('credits', { name: 'Franciomar Silva' }) + ' · BETA · BUILD 1.0')));
     },
 
     letter({ n, part, then }) {

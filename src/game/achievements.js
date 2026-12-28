@@ -33,5 +33,7 @@ export function createAchievements(app, state, unlock, store) {
       api.bump('challenges');
     },
   };
+  // saves antigos ou incompletos: entrega o que a contagem já garante
+  events.on('app:ready', () => { new Set(ACHIEVEMENTS.map((a) => a.stat)).forEach(check); for (const a of ACHIEVEMENTS) if (state.ach[a.id] && a.reward) unlock(a.reward.kind, a.reward.id, 'achievement'); });
   return api;
 }

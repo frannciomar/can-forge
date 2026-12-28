@@ -69,3 +69,12 @@ export function toModel(pieces, id, name) {
   const sz = box.isEmpty() ? [10, 10, 10] : box.getSize(new THREE.Vector3()).addScalar(5).toArray();
   return { id, category: 'creator', chapter: 0, difficulty: 0, name, blurb: name, size: sz, groups, parts };
 }
+
+// caminho de volta: criação guardada na estante → peças soltas no tapete
+export function fromModel(model, canByPart = {}, fallback = 'ruby-cola') {
+  const e = new THREE.Euler(), q = new THREE.Quaternion(), D = PI / 180;
+  return model.parts.map((p, i) => {
+    const { place = {}, group, ...part } = JSON.parse(JSON.stringify(p)), r = place.rot || [0, 0, 0]; part.id = `free${Date.now() % 1e6}-${i}`; q.setFromEuler(e.set(r[0] * D, r[1] * D, r[2] * D, 'XYZ'));
+    return { part, canId: canByPart[p.id] || fallback, pos: [...(place.pos || [0, 0, 0])], quat: q.toArray(), mirror: !!place.mirrorX };
+  });
+}

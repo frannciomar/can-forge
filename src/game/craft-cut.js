@@ -26,11 +26,11 @@ export function startCut(ctx, part, canId, done, { free = false, blank = null } 
   const { app, ws } = ctx, { cues, input, tools } = ws, S = layFlat(ctx, part, canId, blank), { api, sheet } = S, at0 = ws.frames.right.worldToLocal(S.holder.position.clone());
   api.setOps((part.ops || []).map(() => 0)); api.setCut(0); api.setGuides?.(true);
   const loops = [...(part.holes || []).map((l) => ({ l, hole: true })), { l: part.outline, hole: false }];
-  let li = 0, P = [], len = 0, step = 0, head = 0, dir = 0, qSum = 0, qN = 0, segQ = 0, segN = 0, segAt = 0, snipAt = 0, dots, kerf, marker, start, demo, down = false, last = null, lost = false, dead = false, busy = false, tool = tools.snips, touched = false;
+  let li = 0, P = [], len = 0, step = 0, head = 0, dir = 0, qSum = 0, qN = 0, segQ = 0, segN = 0, segAt = 0, snipAt = 0, under = null, dots, kerf, marker, start, demo, down = false, last = null, lost = false, dead = false, busy = false, tool = tools.snips, touched = false;
   const kerfs = [], assist = () => app.meta?.assist?.cutTolerance || 1;
   const world = (p) => sheet.localToWorld(api.flatToLocal(p[0], p[1]));
-  const stage = { station: 'right', kind: 'cut', canId, get untouched() { return !touched; }, view: { t: [at0.x, 0.3, at0.z], el: 64, az: 0, w: Math.max(S.w + 3.2, blank ? 12 : 9), h: Math.max(S.h + 5, 13), min: 20 }, dispose() { dead = true; clear(); kerfs.forEach((k) => cues.remove(k)); tools.snips.rest(); tools.knife.rest(); ctx.loop('snip', false); if (!stage.kept) dropSheet(ctx, S); } };
-  const clear = () => { [dots, marker, start, demo].forEach((m) => cues.remove(m)); dots = marker = start = demo = null; };
+  const stage = { station: 'right', kind: 'cut', canId, sheetCan: ['can', 'inner'].includes(part.stock || 'can'), get untouched() { return !touched; }, view: { t: [at0.x, 0.3, at0.z], el: 64, az: 0, w: Math.max(S.w + 3.2, blank ? 12 : 9), h: Math.max(S.h + 5, 13), min: 20 }, dispose() { dead = true; clear(); kerfs.forEach((k) => cues.remove(k)); tools.snips.rest(); tools.knife.rest(); ctx.loop('snip', false); if (!stage.kept) dropSheet(ctx, S); } };
+  const clear = () => { [dots, marker, start, demo, under].forEach((m) => cues.remove(m)); dots = marker = start = demo = under = null; };
   function build(from = 0, pts = null) { // caminho fechado começando em `from`
     const src = pts || P; const n = src.length - 1, q = []; for (let i = 0; i <= n; i++) q.push(src[(from + i) % n]); P = q;
   }
@@ -42,7 +42,8 @@ export function startCut(ctx, part, canId, done, { free = false, blank = null } 
     ctx.hint(hole ? 'craft.hole' : 'craft.cut', { part: ctx.name(part) }); show();
   }
   function show() {
-    clear(); dots = cues.dots(P, { size: clamp(input.pxPerCm(P[0]) * 0.16, 6, 10) * Math.min(devicePixelRatio || 1, app.renderer?.getPixelRatio?.() || 1), step: Math.max(step, len / 110) });
+    clear(); under = cues.ribbon(P, UP, 0.24, '#1a0f07'); under.renderOrder = 18; under.userData.alpha = 0.5; under.userData.progress = 1.1; // sombra do traço: aparece em qualquer cor de rótulo
+    dots = cues.dots(P, { size: clamp(input.pxPerCm(P[0]) * 0.16, 6, 10) * Math.min(devicePixelRatio || 1, app.renderer?.getPixelRatio?.() || 1), step: Math.max(step, len / 110) });
     marker = cues.marker('dot', CUE, 46); demo = cues.demo(P, { loop: true, period: clamp(len / 7, 2.2, 7) }); demo.userData.wait = 3; place(true);
   }
   const tan = new V(), qa = new THREE.Quaternion(), mx = new THREE.Matrix4();

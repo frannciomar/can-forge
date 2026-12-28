@@ -204,6 +204,12 @@ export function createAudio(app) {
         metal(d, at, { f: 2900 * p, dur: 0.03, gain: 0.014 * v });
       }
     },
+    ratchet(d, t, v, p) { // um dente da catraca da bancada: lingueta de aço batendo, com o corpo de ferro por baixo
+      noise(d, t, { dur: 0.007, gain: 0.34 * v, f: 2700 * p, q: 2.4 });
+      metal(d, t, { f: 1750 * p, dur: 0.045, gain: 0.035 * v });
+      tone(d, t, { f: 210 * p, f2: 120 * p, dur: 0.035, gain: 0.17 * v });
+      noise(d, t + 0.016, { dur: 0.004, gain: 0.1 * v, f: 4600 * p, q: 3 });
+    },
     // interface
     paper(d, t, v, p) {
       noise(d, t, { dur: 0.13, gain: 0.1 * v, f: 1900 * p, f2: 4200 * p, q: 0.7, attack: 0.03 });
@@ -228,6 +234,7 @@ export function createAudio(app) {
     roll:   { f: 320, q: 0.9, gain: 0.924, wob: 5, depth: 0.3, f2: 920, q2: 9, g2: 0.45, ck: [0.55, 1700, 9, 0.7] },
     spin:   { f: 2300, q: 7, gain: 0.264, wob: 15, depth: 0.8, f2: 640, q2: 3, g2: 0.35, ck: [0.9, 3100, 10, 1] },
     crease: { f: 2600, q: 5, gain: 0.198, wob: 23, depth: 0.9, f2: 780, q2: 8, g2: 0.6, ck: [2.2, 2300, 7, 0.9] },
+    turn:   { f: 190, q: 1.4, gain: 0.6, wob: 13, depth: 0.45, f2: 520, q2: 6, g2: 0.35, ck: [0.3, 1100, 8, 0.6] }, // rolamento pesado do prato
     snip:   { f: 5200, q: 2.5, gain: 0.22, wob: 9, depth: 0.7, f2: 1900, q2: 6, g2: 0.4, ck: [1.1, 3600, 8, 0.8] },
   };
   const startLoop = (name) => {

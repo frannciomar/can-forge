@@ -1,18 +1,15 @@
 import { DICT } from './strings.js';
 import { lineArt, flatPattern, hardwareSymbol } from './lineart.js';
+import { icon, glyph } from './icons.js';
 import { createHud } from './hud.js';
+import { BENCHES, MOD } from './tray.js';
 import { CAN_BY_ID } from '../data/cans.js';
 import { FACTS, CAN_RULES } from '../data/story.js';
 import { ACHIEVEMENTS } from '../data/achievements.js';
 
-const ICON = {
-  // anel de lata
-  ring: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6c3.4 0 5.4 2 5.4 4.9 0 1.7-.7 2.9-.7 4.4 0 1.7 1 2.8 1 5 0 2.9-2.2 4.6-5.7 4.6s-5.7-1.7-5.7-4.6c0-2.2 1-3.3 1-5 0-1.5-.7-2.7-.7-4.4 0-2.9 2-4.9 5.4-4.9Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 7.4C9 6 10 5.1 12 5.1s3 .9 3 2.3-1 2.5-3 2.5-3-1.1-3-2.5Z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="16.6" r="1.9" fill="currentColor"/></svg>',
-  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
-  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="5.5" y="11" width="13" height="9" rx="1.8" fill="currentColor"/></svg>',
-  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 6 6.5.8-4.8 4.5 1.3 6.5L12 17.4l-5.8 3.2 1.3-6.5L2.7 9.6l6.5-.8Z"/></svg>',
-};
+const ICON = { lock: icon('lock'), star: icon('star'), close: icon('close'), back: icon('back') };
+const TAB_ICON = { blueprints: 'blueprint', cans: 'can', challenges: 'target', medals: 'medal' };
+const BUILD = 'BETA · BUILD 3.0';
 
 export function createUI(app) {
   const { events, i18n, settings, meta } = app;
@@ -100,6 +97,7 @@ export function createUI(app) {
   }
 
   // ---------- peças comuns ----------
+  const pic = (name) => h('i.cf-pic', { html: icon(name) });
   const starRow = (n, cls = '') => h(`span.cf-stars${cls}`, { role: 'img', 'aria-label': `${n}/3` },
     [1, 2, 3].map((i) => h(i <= n ? 'i.on' : 'i', { html: ICON.star })));
   const drawing = (id, opts) => { const d = h('div.cf-draw'); lineArt(app, d, models[id], opts); return d; };
@@ -128,6 +126,16 @@ export function createUI(app) {
   // ---------- fluxo ----------
   const startModel = (id) => { closeScreen(); meta.start('story', id); hud.begin(); };
   const startCreator = () => { closeScreen(); meta.start('creator'); hud.begin(); };
+  const send = (cmd, arg) => events.emit('craft:command', { cmd, arg });
+  // ação vinda da bandeja: o que é da interface fica na interface, o que apaga trabalho pergunta antes
+  const run = ({ cmd, arg }) => {
+    if (cmd === 'blueprint') api.openBlueprint(arg || undefined);
+    else if (cmd === 'album') api.openAlbum(arg || undefined);
+    else if (cmd === 'help') show('help', { from: 'game' });
+    else if (cmd === 'new' || (/^restart(Model)?$/.test(cmd) && !(hud.context.step?.progress >= 1))) show('restart');
+    else send(cmd, arg);
+  };
+  const goShelf = () => { closeScreen(); send('station', 'center'); app.workshop?.setCenterView?.(app.workshop.view.shelfModels); };
   const openAlbum = () => {
     show('album', { tab: 'blueprints' });
     // abre já na folha do capítulo em andamento
@@ -254,6 +262,11 @@ export function createUI(app) {
     },
   };
 
+  // etiqueta de papel com título e botão de voltar: menu e submenus
+  const tag = (title, back, ...kids) => h('section.cf-pause', { 'aria-label': title, on: { click: (e) => { if (e.target === e.currentTarget) closeScreen(); } } },
+    h('div.cf-tag', { 'data-scroll': '' }, h('i.cf-eyelet'),
+      h('header.cf-tag-head', null, btn('cf-x.cf-tag-x', '', back, { 'aria-label': t('back'), html: back === closeScreen ? ICON.close : ICON.back }), h('h2', null, title)), kids));
+
   // ---------- telas ----------
   const SCREENS = {
     title() {
@@ -270,10 +283,10 @@ export function createUI(app) {
         h('header', null, logo, h('p.cf-tagline', null, t('tagline'))),
         h('div.cf-title-low', { 'data-scroll': '' },
           h('nav.cf-plates', null,
-            btn('cf-plate.main', [h('strong', null, t('story')), h('span', null, sub)], goStory, {}, 'can-open'),
-            btn('cf-plate', [h('strong', null, t('creator')), h('span', null, t('creator.sub'))], startCreator, {}, 'clink')),
-          settingsBlock(),
-          h('p.cf-credits', null, t('credits', { name: 'Franciomar Silva' }) + ' · BETA · BUILD 2.1')));
+            btn('cf-plate.main', [pic('blueprint'), h('strong', null, t('story')), h('span', null, sub)], goStory, {}, 'can-open'),
+            btn('cf-plate', [pic('snips'), h('strong', null, t('creator')), h('span', null, t('creator.sub'))], startCreator, {}, 'clink')),
+          h('p.cf-credits', null, `${t('credits', { name: 'Franciomar Silva' })} · ${BUILD}`)),
+        btn('cf-round.cf-gear', '', () => show('settings', { from: 'title' }), { 'aria-label': t('settings'), title: t('settings'), html: icon('settings') }));
     },
 
     letter({ n, part, then }) {
@@ -289,16 +302,59 @@ export function createUI(app) {
 
     pause() {
       const story = meta.mode === 'story';
-      return h('section.cf-pause', { 'aria-label': t('menu'), on: { click: (e) => { if (e.target === e.currentTarget) closeScreen(); } } },
-        h('div.cf-tag', { 'data-scroll': '' },
-          h('i.cf-eyelet'),
-          btn('cf-line.first', t('resume'), closeScreen),
-          story && meta.modelId ? btn('cf-line', t('open.blueprint'), () => show('blueprint', { id: meta.modelId, from: 'pause' }), {}, 'paper') : null,
-          meta.mode === 'creator' ? btn('cf-line', t('save'), () => { closeScreen(); events.emit('craft:command', { cmd: 'save' }); }, {}, 'clink') : null,
-          btn('cf-line', t('album'), () => (story ? openAlbum() : show('album', { tab: 'cans' })), {}, 'paper'),
-          btn('cf-line', t('photo'), () => { closeScreen(); events.emit('craft:command', { cmd: 'photo' }); }),
-          btn('cf-line', t('exit'), () => { events.emit('craft:command', { cmd: 'exit' }); show('title'); }),
-          settingsBlock()));
+      const tile = (ic, label, fn, sound = 'click', cls = '') => btn(`cf-tile${cls}`, [pic(ic), h('span', null, label)], fn, {}, sound);
+      return tag(t('menu'), closeScreen,
+        btn('cf-tin.wide', [pic('turntable'), t('resume')], closeScreen),
+        h('div.cf-tiles', null,
+          story && meta.modelId ? tile('blueprint', t('m.blueprint'), () => show('blueprint', { id: meta.modelId, from: 'pause' }), 'paper') : null,
+          story ? null : tile('save', t('m.save'), () => { closeScreen(); send('save'); }, 'clink'),
+          tile('album', t('m.album'), () => (story ? openAlbum() : show('album', { tab: 'cans' })), 'paper'),
+          tile('shelf', t('m.shelf'), goShelf, 'whoosh'),
+          tile('photo', t('m.photo'), () => { closeScreen(); send('photo'); }),
+          story ? tile('restart', t('m.restart'), () => show('restart')) : tile('new', t('m.new'), () => show('restart')),
+          tile('help', t('howto'), () => show('help', { from: 'pause' }), 'paper'),
+          tile('settings', t('settings'), () => show('settings', { from: 'pause' })),
+          tile('exit', t('m.exit'), () => { send('exit'); show('title'); })));
+    },
+
+    // escolha com consequência: cada opção diz o que acontece
+    restart() {
+      const story = meta.mode === 'story';
+      const opt = (ic, label, note, fn, cls = '') => btn(`cf-opt-row${cls}`, [pic(ic), h('span', null, h('strong', null, label), h('small', null, note))], fn);
+      return tag(t(story ? 'm.restart' : 'm.new'), () => show('pause'),
+        story
+          ? [opt('sheet', t('redo.part'), t('redo.part.note'), () => { closeScreen(); send('restartPart'); }),
+            opt('restart', t('redo.model'), t('redo.model.note'), () => { closeScreen(); send('restartModel'); }, '.danger')]
+          : [opt('save', t('new.save'), t('new.save.note'), () => { closeScreen(); send('save'); send('new'); }),
+            opt('delete', t('new.clear'), t('new.clear.note'), () => { closeScreen(); send('new'); }, '.danger')],
+        btn('cf-line', t('cancel'), () => show('pause')));
+    },
+
+    settings({ from }) {
+      return tag(t('settings'), () => show(from), settingsBlock(), from === 'title' ? h('p.cf-credits', null, BUILD) : null);
+    },
+
+    help({ from }) {
+      const back = () => (from === 'pause' ? show('pause') : closeScreen());
+      const now = hud.current();
+      const G = {
+        left: [['tap', 'g.can'], ['circle', 'g.open'], ['down', 'g.slit'], ['rub', 'g.roll']],
+        center: [['side', 'g.place'], ['rub', 'g.spin'], ['pinch', 'g.pinch'], ['tap', 'g.pick']],
+        right: [['trace', 'g.cut'], ['bend', 'g.fold'], ['rub', 'g.sand'], ['tap', 'g.tool']],
+      };
+      return h('section.cf-help', { 'aria-label': t('howto') },
+        btn('cf-x', '', back, { 'aria-label': t('close'), html: ICON.close }, 'paper'),
+        h('div.cf-topbar', { 'aria-hidden': 'true' }, t('howto')),
+        h('div.cf-page', { 'data-scroll': '' },
+          h('header.cf-ph', null, h('h2', null, t('howto'))),
+          now ? h('p.cf-now', null, h('i', { html: now.pic }), h('span', null, h('small', null, t('now')), now.text)) : null,
+          [...BENCHES].sort((a, b) => (meta.mode ? (b[0] === hud.place) - (a[0] === hud.place) : 0)).map(([id, ic]) => h(`section.cf-how${hud.place === id && meta.mode ? '.here' : ''}`, null,
+            h('h3', null, pic(ic), t(`st.${id}`)),
+            h('ul', null, G[id].map(([g, k]) => h('li', null, h('i', { html: glyph(g) }), h('span', null, t(k))))))),
+          h('section.cf-how.cf-keys', null, h('h3', null, t('keys')),
+            h('dl', null, [['1 2 3', 'k.bench'], ['Enter', 'k.main'], ['Q E', 'k.turn'], ['R F', 'k.size'], [`${MOD}Z`, 'undo'], [`${MOD}D`, 'k.dup'], ['Del', 'k.del'], ['M', 'm.blueprint'], ['H', 'howto']]
+              .map(([k, l]) => h('div', null, h('dt', null, h('kbd', null, k)), h('dd', null, t(l))))))),
+        h('footer.cf-foot', null, btn('cf-tin', t('gotit'), back)));
     },
 
     album(props) {
@@ -309,7 +365,7 @@ export function createUI(app) {
         h('div.cf-topbar', { 'aria-hidden': 'true' }, t(`tab.${tab}`)),
         h(`div.cf-page.p-${tab}`, { 'data-scroll': '' }, PAGES[tab]()),
         h('nav.cf-tabs', { role: 'tablist' }, Object.keys(PAGES).map((k) =>
-          btn('cf-tab', t(`tab.${k}`), () => { props.tab = k; render(false, 0); }, { role: 'tab', 'aria-selected': String(k === tab) }, 'paper'))));
+          btn('cf-tab', [pic(TAB_ICON[k]), h('span', null, t(`tab.${k}`))], () => { props.tab = k; render(false, 0); }, { role: 'tab', 'aria-selected': String(k === tab) }, 'paper'))));
       el.querySelector('.cf-x').innerHTML = ICON.close;
       if (tab === 'cans') meta.clearFresh('can');
       return el;
@@ -389,13 +445,27 @@ export function createUI(app) {
 
   events.on('model:result', (r) => { pendingResult = { r, wait: 1.6 }; sfx('success'); });
 
-  const hud = createHud(app, { h, btn, t, sfx, layer: hudLayer, icons: ICON, openMenu: () => show('pause') });
+  const hud = createHud(app, {
+    h, t, sfx, layer: hudLayer, send, run,
+    openMenu: () => show('pause'), openBlueprint: () => api.openBlueprint(), openHelp: () => show('help', { from: 'game' }),
+  });
 
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (!current) { if (meta.mode) show('pause'); return; }
-    if (current.name === 'pause' || current.name === 'result') closeScreen();
-    else screenLayer.querySelector('.cf-x')?.click();
+    if (e.key === 'Escape') {
+      if (!current) { if (meta.mode && !hud.tray.back()) show('pause'); return; }
+      if (current.name === 'pause' || current.name === 'result') closeScreen();
+      else screenLayer.querySelector('.cf-x')?.click();
+      return;
+    }
+    if (current || !meta.mode || e.repeat) return;
+    const k = e.key.toLowerCase(), cmd = e.ctrlKey || e.metaKey;
+    if (cmd && k === 'z') { e.preventDefault(); send(e.shiftKey ? 'redo' : 'undo'); return; }
+    if (cmd && k === 'y') { e.preventDefault(); send('redo'); return; }
+    if (cmd || e.altKey) return;
+    if ('123'.includes(k)) send('station', BENCHES[k - 1][0]);
+    else if (k === 'm') api.openBlueprint();
+    else if (k === 'h' || k === '?') show('help', { from: 'game' });
+    else if (k === 'enter' && !document.activeElement?.closest?.('button')) hud.tray.primary();
   });
 
   const api = {
@@ -405,6 +475,8 @@ export function createUI(app) {
     openAlbum(tab = 'blueprints') { if (tab === 'blueprints') openAlbum(); else show('album', { tab }); },
     openTitle() { show('title'); },
     close: closeScreen,
+    // faixas da tela ocupadas pela interface (px), para a câmera enquadrar o que sobra
+    get insets() { return hud.insets(); },
     update(dt) {
       if (pendingResult && (pendingResult.wait -= dt) <= 0) {
         const { r } = pendingResult;
@@ -416,6 +488,7 @@ export function createUI(app) {
       hud.update(dt);
     },
   };
+  events.on('craft:command', ({ cmd } = {}) => { if (cmd === 'help' && !current) show('help', { from: 'game' }); });
   events.on('blueprint:open', (e) => api.openBlueprint(e?.modelId));
   events.on('app:ready', () => { if (!current && !meta.mode) show('title'); });
   return api;

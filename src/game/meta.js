@@ -12,19 +12,19 @@ const DICT = {
   pt: {
     'meta.tool.snips': 'Tesoura de funileiro', 'meta.tool.opener': 'Abridor', 'meta.tool.roller': 'Rolo', 'meta.tool.glue': 'Cola rápida',
     'meta.tool.sand': 'Lixa', 'meta.tool.knife': 'Estilete', 'meta.tool.pliers': 'Alicate de bico', 'meta.tool.punch': 'Punção',
-    'meta.tool.solder': 'Solda fria', 'meta.tool.varnish': 'Verniz', 'meta.tool.resin': 'Resina',
+    'meta.tool.solder': 'Solda fria', 'meta.tool.varnish': 'Verniz', 'meta.tool.hammer': 'Martelo', 'meta.tool.resin': 'Resina',
     'meta.tool.bin-magnet': 'Ímã de sobras', 'meta.tool.fine-snips': 'Tesoura de precisão', 'meta.tool.time-skip': 'Salto no tempo',
   },
   es: {
     'meta.tool.snips': 'Tijeras de hojalatero', 'meta.tool.opener': 'Abrelatas', 'meta.tool.roller': 'Rodillo', 'meta.tool.glue': 'Pegamento rápido',
     'meta.tool.sand': 'Lija', 'meta.tool.knife': 'Cúter', 'meta.tool.pliers': 'Alicate de punta', 'meta.tool.punch': 'Punzón',
-    'meta.tool.solder': 'Soldadura fría', 'meta.tool.varnish': 'Barniz', 'meta.tool.resin': 'Resina',
+    'meta.tool.solder': 'Soldadura fría', 'meta.tool.varnish': 'Barniz', 'meta.tool.hammer': 'Martillo', 'meta.tool.resin': 'Resina',
     'meta.tool.bin-magnet': 'Imán de sobras', 'meta.tool.fine-snips': 'Tijeras de precisión', 'meta.tool.time-skip': 'Salto en el tiempo',
   },
   en: {
     'meta.tool.snips': 'Tin snips', 'meta.tool.opener': 'Can opener', 'meta.tool.roller': 'Roller', 'meta.tool.glue': 'Fast glue',
     'meta.tool.sand': 'Sandpaper', 'meta.tool.knife': 'Craft knife', 'meta.tool.pliers': 'Needle-nose pliers', 'meta.tool.punch': 'Punch',
-    'meta.tool.solder': 'Cold solder', 'meta.tool.varnish': 'Varnish', 'meta.tool.resin': 'Resin',
+    'meta.tool.solder': 'Cold solder', 'meta.tool.varnish': 'Varnish', 'meta.tool.hammer': 'Hammer', 'meta.tool.resin': 'Resin',
     'meta.tool.bin-magnet': 'Offcut magnet', 'meta.tool.fine-snips': 'Precision snips', 'meta.tool.time-skip': 'Time skip',
   },
 };
@@ -131,7 +131,7 @@ export function createMeta(app) {
     scoring.scrap(); ach.bump('scraps');
     if (scoring.run.scraps >= 5) ach.challenge('tidy');
   });
-  events.on('creator:saved', () => ach.bump('creations'));
+  events.on('creator:saved', (e) => { if (!e?.update) ach.bump('creations'); });
 
   events.on('challenge:done', ({ challenge }) => scoring.add(challenge.points, 'challenge'));
 

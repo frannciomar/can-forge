@@ -28,7 +28,7 @@ export function startMount(ctx, board, part, item, done) {
   const hold = new THREE.Group(), box = new THREE.Box3(), size = new V(), c = new V(), ghostM = ghostMaterial();
   placePart(obj, part); hold.add(obj); hold.updateMatrixWorld(true); box.setFromObject(obj, true); box.getSize(size); box.getCenter(c); obj.position.sub(c); app.scene.add(hold);
   const ghost = new THREE.Group(); obj.updateMatrixWorld(true);
-  obj.traverse((o) => { if (o.isMesh && o.visible && !/back|edge/.test(o.name) && !hidden(o, obj)) { const m = new THREE.Mesh(o.geometry, ghostM); m.applyMatrix4(o.matrixWorld); m.raycast = () => {}; m.renderOrder = 8; ghost.add(m); } });
+  obj.traverse((o) => { if (o.isMesh && o.visible && !/back|edge/.test(o.name) && !hidden(o, obj)) { const m = new THREE.Mesh(o.geometry, ghostM); m.applyMatrix4(o.matrixWorld); m.raycast = () => {}; m.renderOrder = 8; m.name = 'fantasma'; ghost.add(m); } });
   ghost.position.copy(c); root.add(ghost);
   const big = Math.max(size.x, size.y, size.z), small = clamp(11 / big, 0.35, 1), TOP = ws.tablePoint.y, half = (s) => size.y * s / 2 + 0.25, spawn = () => ws.toWorld('center', [0, Math.max(5 + Math.min(3, size.y * 0.2), TOP + half(small)), waitZ]); let waitZ = 17.5;
   // afastamento da peça, numa direção, para ficar inteira fora da caixa do que já está montado
@@ -79,6 +79,7 @@ export function startMount(ctx, board, part, item, done) {
     const k = 1 - Math.exp(-dt * (held ? 24 : 7)); hold.position.lerp(to, k); hold.scale.setScalar(lerp(hold.scale.x, held ? 1 : scale, k)); if (!held) hold.position.y += Math.sin(performance.now() / 420) * 0.006;
   };
   ctx.hint('craft.place', { part: ctx.name(part) }); ctx.tool('glue');
+  stage.fit = () => { if (ended || !stage.mode) return false; flying = false; target = gc(); fly(); return true; }; // encaixa sozinho, pelo mesmo caminho do toque
   stage.hold = hold; stage.slotGap = () => ended ? 0 : hold.position.distanceTo(gc()); // distância até o encaixe (usado pelo verificador)
   return stage;
 }

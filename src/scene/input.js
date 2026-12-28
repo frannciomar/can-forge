@@ -29,6 +29,8 @@ export function createInput(app, rig) {
       const q = make({ clientX: p.cx, clientY: p.cy - dyPx }), n = app.camera.getWorldDirection(new THREE.Vector3());
       return input.hit(q, n, point);
     },
+    // raio da câmera por um ponto da tela, no formato que raycast() espera
+    rayAt(x, y) { const r = rect(); ndc.set((x / r.width) * 2 - 1, 1 - (y / r.height) * 2); ray.setFromCamera(ndc, app.camera); return { ray: ray.ray.clone() }; },
     pxPerCm(world) { const d = app.camera.position.distanceTo(world); return rect().height / (2 * d * Math.tan(app.camera.fov * Math.PI / 360)); },
     raycast(p, obj, recursive = true) { ray.ray.copy(p.ray); ray.near = 0; ray.far = 500; return ray.intersectObject(obj, recursive); },
     cancel() { if (cap) { cap.cancel?.(main); cap = null; } main = null; pinch = null; pts.clear(); },
@@ -48,7 +50,7 @@ export function createInput(app, rig) {
     return p;
   }
   // alvo tocável mais próximo: malha primeiro, depois um raio generoso em pixels
-  function pick(p) {
+  function pick(p, solid = false) { // solid: só vale tocar a malha
     let best = null, bd = Infinity;
     for (const h of hot) {
       if (h.enabled && !h.enabled()) continue;
@@ -56,7 +58,7 @@ export function createInput(app, rig) {
       const o = typeof h.obj === 'function' ? h.obj() : h.obj;
       if (!o || !o.visible) continue;
       const c = h.point ? h.point(v.clone()) : o.getWorldPosition(new THREE.Vector3());
-      const px = input.dist(p, c), r = h.px || 34;
+      const px = input.dist(p, c), r = solid ? -1 : h.px ?? 34;
       let d = px < r ? 60 + px : Infinity;
       if (d === Infinity || h.mesh !== false) { const hit = input.raycast(p, o)[0]; if (hit) d = Math.min(d, (h.bias || 0) + px * 0.15); }
       if (d < Infinity) d -= (h.priority || 0) * 100;
@@ -68,18 +70,19 @@ export function createInput(app, rig) {
   const swap = (h, p) => { cap = h; h.down?.(p); };
 
   function capture(p) {
-    const edge = 14;
-    if (p.x < edge || p.x > p.w - edge) return swap(turner(), p);
-    if (input.mode?.down && rig.settled) { const r = input.mode.down(p); if (r) { cap = r === true ? input.mode : r; return; } }
+    // na beirada da tela, um objeto sob o dedo ainda ganha; só o vazio vira a cabeça
+    const edge = 14, rim = p.x < edge || p.x > p.w - edge;
+    if (rim && !pick(p, true)) return swap(turner(), p);
+    if (!rim && input.mode?.down && rig.settled) { const r = input.mode.down(p); if (r) { cap = r === true ? input.mode : r; return; } }
     const h = pick(p);
     if (h) {
       const held = h; h.press?.(p);
       cap = {
         move(q) {
           if (held.drag) { const r = held.drag(q); if (r) swap(r === true ? held : r, q); if (r || r === undefined) return; }
-          if (Math.hypot(q.x - q.sx, q.y - q.sy) > TAP_PX) { held.release?.(q); fallback(q); }
+          if (Math.hypot(q.x - q.sx, q.y - q.sy) > (q.type === 'mouse' ? TAP_PX : 19)) { held.release?.(q); fallback(q); }
         },
-        up(q) { held.release?.(q); if (q.t - q.t0 < TAP_MS + 300 && Math.hypot(q.x - q.sx, q.y - q.sy) <= TAP_PX * 1.6) held.tap?.(q); },
+        up(q) { held.release?.(q); if (q.t - q.t0 < TAP_MS + 300 && Math.hypot(q.x - q.sx, q.y - q.sy) <= TAP_PX * 1.6 + 1) held.tap?.(q); },
         cancel(q) { held.release?.(q); },
       };
       return;
@@ -136,11 +139,12 @@ export function createInput(app, rig) {
     if (!input.enabled) return;
     e.preventDefault(); lastTouch = performance.now();
     if (e.ctrlKey) return rig.zoomBy(1 + e.deltaY * 0.01);
-    if (!input.mode?.wheel?.(e.deltaY)) input.onWheel?.(e.deltaY);
+    if (!input.mode?.wheel?.(e.deltaY, make(e))) input.onWheel?.(e.deltaY);
   }, { passive: false });
   addEventListener('keydown', (e) => {
     if (!input.enabled || /input|textarea|select/i.test(e.target?.tagName || '')) return;
-    const k = e.key.toLowerCase();
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod) { if (k === 'd') { e.preventDefault(); input.onKey?.('duplicate'); } return; }
     if (k === 'a' || k === 'arrowleft') rig.step(-1); else if (k === 'd' || k === 'arrowright') rig.step(1); else input.onKey?.(k);
   });
   app.events.on('menu', ({ open }) => { menuOpen = open; if (open) input.cancel(); });

@@ -121,7 +121,8 @@ export function canSlots() {
   const s = [...CANS].sort((a, b) => a.h - b.h || a.unlock - b.unlock), rows = [[], [], [], []];
   const tall = s.filter((c) => c.h > 15), rest = s.filter((c) => c.h <= 15).sort((a, b) => a.unlock - b.unlock);
   rows[3] = tall.slice(0, 4); rest.push(...tall.slice(4)); rest.forEach((c, i) => rows[Math.min(3, Math.floor(i / 4))].push(c));
-  const out = {}; rows.forEach((r, y) => r.forEach((c, i) => { out[c.id] = [(i - (r.length - 1) / 2) * (r.length > 4 ? 7.6 : 8.6), CAN_ROWS[y] - 0.008, -21.8 + (i % 2) * 0.7]; }));
+  // as primeiras a chegar ficam no meio de cada prateleira
+  const MID = [1, 2, 0, 3], out = {}; rows.forEach((r, y) => r.forEach((c, k) => { const i = r.length === 4 ? MID[k] : k; out[c.id] = [(i - (r.length - 1) / 2) * (r.length > 4 ? 7.6 : 8.6), CAN_ROWS[y] - 0.008, -21.8 + (i % 2) * 0.7]; }));
   return out;
 }
 

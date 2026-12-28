@@ -17,10 +17,12 @@ export const opAngle = (op, b) => op.type === 'fold' ? Math.abs(op.angle) : op.t
 
 const DIRS = [UP]; for (const el of [0.3, 0.7, 1.15]) for (let i = 0; i < 12; i++) DIRS.push(new V(Math.sin(i * Math.PI / 6) * Math.cos(el), Math.sin(el), Math.cos(i * Math.PI / 6) * Math.cos(el)));
 
-export function startShape(ctx, part, canId, S, done, { from = 0, onOp } = {}) {
+export function startShape(ctx, part, canId, S, done, { from = 0, onOp, counted = 0 /* dobras já pontuadas, refeitas depois de desfazer */ } = {}) {
   const { app, ws } = ctx, { cues, input, tools } = ws, { api, sheet, holder, b } = S, ops = part.ops, batches = opBatches(ops), vals = ops.map((_, i) => 0);
   let bi = 0, marks = [], cur = null, dead = false, accs = [], rest = ws.toWorld('right', ws.CUTMAT).y + LAY - 0.03; // altura de apoio no tapete
   while (bi < batches.length && batches[bi][0] < from) { batches[bi].forEach((i) => (vals[i] = 1)); bi++; }
+  let high = Math.max(bi, counted);
+  const emit = (acc, type) => { if (bi >= high) { high = bi + 1; app.events.emit('fold:done', { accuracy: acc, partId: part.id, op: type }); } };
   const label = cues.add(makeLabel(app));
   // amostras da peça (contorno e miolo) para o alicate desviar
   const probes = part.outline.filter((_, i, a) => i % Math.ceil(a.length / 50) === 0), inside = (x, y) => { let c = false; const o = part.outline; for (let i = 0, j = o.length - 1; i < o.length; j = i++) if (o[i][1] > y !== o[j][1] > y && x < (o[j][0] - o[i][0]) * (y - o[i][1]) / (o[j][1] - o[i][1]) + o[i][0]) c = !c; return c; };
@@ -72,8 +74,9 @@ export function startShape(ctx, part, canId, S, done, { from = 0, onOp } = {}) {
     let was = false, moved = true; tools.pliers.speed = 24;
     put();
     const fin = (acc) => { if (closed) return; closed = true; ctx.loop('crease', false); const s = Math.min(t, 1.16); tools.pliers.to(tools.pliers.pos.clone().addScaledVector(Z, 3), gq); clear(); accs.push(acc); batch.forEach(() => {}); ctx.play('crease', { volume: 0.9 }); input.vibrate(16); app.gfx?.particles?.glint?.(wp());
-      ws.tween(0.18, (k) => at(lerp(s, 1, k)), () => { if (dead) return; app.events.emit('fold:done', { accuracy: acc, partId: part.id, op: op.type }); bi++; onOp?.(batches[bi]?.[0] ?? ops.length, accs); begin(); }); };
+      ws.tween(0.18, (k) => at(lerp(s, 1, k)), () => { if (dead) return; emit(acc, op.type); bi++; onOp?.(batches[bi]?.[0] ?? ops.length, accs); begin(); }); };
     cur = {
+      get ready() { return !closed; }, get moved() { return !closed && t > 0.03; }, reset() { t = over = hold = 0; was = held = false; put(); },
       down(p) { const near = input.dist(p, h.position) < 78; if (!near) { const o = input.project(holder.position), r = Math.max(110, input.pxPerCm(holder.position) * Math.max(S.w, S.h) * 0.6); if (Math.hypot(p.x - o.x, p.y - o.y) > r) return false; } held = true; ctx.loop('crease', true); return true; },
       move(p) { if (closed) return; const e = 0.05, a = input.project(along(Math.max(0, t - e))), c = input.project(along(Math.min(1, t + e))), span = Math.min(1, t + e) - Math.max(0, t - e); let gx = (c.x - a.x) / span, gy = (c.y - a.y) / span, L = Math.hypot(gx, gy);
         if (L < 60) { const u = input.project(path[0]), w = input.project(path[12]); gx = w.x - u.x; gy = w.y - u.y; L = Math.hypot(gx, gy); if (L < 14) { gx = 0; gy = -1; L = 1; } } const eff = Math.max(L, 60); tol = clamp(11 / eff, 0.075, 0.2); t = clamp(t + ((p.dx * gx + p.dy * gy) / L) / eff, 0, 1.25); over = Math.max(over, t - 1); hold = 0; const snap = put(); if (snap && !was) { input.vibrate(10); ctx.play('click', { volume: 0.7 }); } was = snap; const n = Math.floor(t * 9); if (n !== tick) { tick = n; input.vibrate(3); } },
@@ -84,12 +87,18 @@ export function startShape(ctx, part, canId, S, done, { from = 0, onOp } = {}) {
   function dome(op, at) {
     const c = () => sheet.localToWorld(api.flatToLocal(0, 0)), m = cues.marker('ring', CUE, 78), dot = cues.marker('dot', CUE, 34); m.position.copy(c()); dot.position.copy(c()); marks.push(m, dot); let n = 0, q = 0; const N = 4;
     const home = () => { const p = c(); p.y += 4; tools.hammer.speed = 14; tools.hammer.to(p, ws.quat('right', [0.35, -0.5, 0])); }; home();
-    cur = { down(p) { const d = input.dist(p, c()); if (d > 150) return false; q += clamp(1.05 - d / 220, 0.5, 1); n++; const s = (n - 1) / N, hit = c(); for (let i = 0; i < 8; i++) { const w = sheet.localToWorld(api.flatToLocal(Math.cos(i * 0.785) * 0.9, Math.sin(i * 0.785) * 0.9)); if (Math.hypot(w.x - hit.x, w.z - hit.z) < 1.3) hit.y = Math.max(hit.y, w.y); } tools.hammer.speed = 60; tools.hammer.touch(hit, ws.quat('right', [0, -0.5, 0])); ctx.play('tap', { pitch: 0.9 + n * 0.07 }); input.vibrate(12); app.gfx?.particles?.sparks?.(hit);
-      ws.tween(0.16, (k) => { at(lerp(s, n / N, k)); m.position.copy(c()); dot.position.copy(c()); }, () => { home(); if (n >= N && !cur?.end) { cur.end = true; const acc = clamp(q / N, 0, 1); accs.push(acc); clear(); tools.hammer.rest(); app.events.emit('fold:done', { accuracy: acc, partId: part.id, op: 'dome' }); bi++; onOp?.(batches[bi]?.[0] ?? ops.length, accs); begin(); } }); return true; }, move() {}, up() {}, cancel() {} };
+    cur = { get ready() { return !cur?.end; }, get moved() { return n > 0; }, reset() { n = q = 0; at(0); m.position.copy(c()); dot.position.copy(c()); }, down(p) { const d = input.dist(p, c()); if (d > 150 || n >= N) return false; q += clamp(1.05 - d / 220, 0.5, 1); n++; const s = (n - 1) / N, hit = c(); for (let i = 0; i < 8; i++) { const w = sheet.localToWorld(api.flatToLocal(Math.cos(i * 0.785) * 0.9, Math.sin(i * 0.785) * 0.9)); if (Math.hypot(w.x - hit.x, w.z - hit.z) < 1.3) hit.y = Math.max(hit.y, w.y); } tools.hammer.speed = 60; tools.hammer.touch(hit, ws.quat('right', [0, -0.5, 0])); ctx.play('tap', { pitch: 0.9 + n * 0.07 }); input.vibrate(12); app.gfx?.particles?.sparks?.(hit);
+      ws.tween(0.16, (k) => { at(lerp(s, n / N, k)); m.position.copy(c()); dot.position.copy(c()); }, () => { home(); if (n >= N && !cur?.end) { cur.end = true; const acc = clamp(q / N, 0, 1); accs.push(acc); clear(); tools.hammer.rest(); emit(acc, 'dome'); bi++; onOp?.(batches[bi]?.[0] ?? ops.length, accs); begin(); } }); return true; }, move() {}, up() {}, cancel() {} };
   }
   function finish() { cur = null; stage.mode = null; tools.pliers.rest(); api.setOps(ops.map(() => 1)); seat(holder, rest); app.gfx?.particles?.glint?.(holder.position); stage.kept = true; done(accs.length ? accs.reduce((s, a) => s + a, 0) / accs.length : 1, S); }
   stage.mode = { down(p) { const c = cur; if (!c || c.end || !c.down(p)) return false; return { move: (q) => c.move(q), up: (q) => c.up(q), cancel: (q) => c.cancel(q) }; } };
   stage.update = (dt) => cur?.update?.(dt);
+  // desfazer: solta a dobra em curso ou volta à anterior
+  Object.defineProperties(stage, { opType: { get: () => { const t = ops[(batches[Math.min(bi, batches.length - 1)] || [0]).at(-1)]?.type; return t === 'cone' ? 'curl' : t; } }, frac: { get: () => bi / Math.max(1, batches.length) }, canUndo: { get: () => !!cur?.ready && (cur.moved || bi > 0) } });
+  stage.undo = () => {
+    if (!stage.canUndo) return false; ctx.play('crease', { volume: 0.4 }); if (cur.moved) { cur.reset(); return true; }
+    bi--; accs.pop(); batches[bi].forEach((i) => (vals[i] = 0)); cur = null; api.setOps(vals); seat(holder, rest); onOp?.(batches[bi][0], accs); begin(); return true;
+  };
   api.setOps(vals); seat(holder, rest); api.setGuides?.(true); begin();
   return stage;
 }

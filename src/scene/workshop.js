@@ -13,12 +13,13 @@ import { canMaterial, labelSpots } from '../render/materials.js';
 
 const V = THREE.Vector3, PI = Math.PI;
 const damp = (l, dt) => 1 - Math.exp(-dt * l);
+const TIP = { snips: [0, 0, -0.86] }; // ponta ativa, quando não é a origem da ferramenta
 
 export function createWorkshop(app) {
   setDetail(app.settings.quality);
   const mats = createMaterials(), rig = createRig(app), input = createInput(app, rig), cues = createCues(app);
   const st = buildStations(app, mats), { frames, table } = st;
-  const ws = { rig, input, cues, frames, table, mats, disc: st.disc, cutMat: st.cutMat, MAT_R, PAD, CUTMAT, tools: {}, tweens: new Set() };
+  const ws = { rig, input, cues, frames, table, mats, disc: st.disc, cutMat: st.cutMat, MAT_R, PAD, CUTMAT, tools: {}, tweens: new Set(), headroom: 0 /* altura do que está no tapete giratório */ };
   app.workshop = ws;
 
   /* ---------- utilidades ---------- */
@@ -34,11 +35,23 @@ export function createWorkshop(app) {
   /* ---------- ferramentas ---------- */
   // pos = [x, altura do apoio, z]: a ferramenta desce sozinha até encostar na superfície
   const low = (o, station) => { const inv = frames[station].matrixWorld.clone().invert(), v = new V(); let m = Infinity; o.updateMatrixWorld(true); o.traverse((c) => { if (!c.isMesh) return; const p = c.geometry.attributes.position; for (let i = 0; i < p.count; i++) m = Math.min(m, v.fromBufferAttribute(p, i).applyMatrix4(c.matrixWorld).applyMatrix4(inv).y); }); return m; };
+  const Q1 = new THREE.Quaternion();
+  // altura livre sob uma ferramenta em movimento
+  const support = (t) => { if (t.station === 'right') { const p = Q2.copy(t.obj.position).applyMatrix4(toRight); return Math.abs(p.x) < 16 && Math.abs(p.z - 6) < 16 ? CUTMAT[1] : 0; } if (t.station === 'center') return Math.hypot(t.obj.position.x, t.obj.position.z - MAT_Z) < MAT_R + 4 ? MAT_Y + 0.12 : 0; return 0; };
+  const Q2 = new V(), toRight = frames.right.matrixWorld.clone().invert();
   const tool = (id, name, station, pos, rot, scale = 1, ...args) => {
-    const o = makeTool(name, mats.std, ...args), hq = ws.quat(station, rot); o.position.copy(ws.toWorld(station, [pos[0], 0, pos[2]])); o.quaternion.copy(hq); o.scale.setScalar(scale); app.scene.add(o);
-    const home = ws.toWorld(station, [pos[0], pos[1] + 0.006 - low(o, station), pos[2]]); o.position.copy(home); o.updateMatrixWorld(true);
+    const o = makeTool(name, mats.std, ...args), lows = new Map(), hq = ws.quat(station, rot); o.position.copy(ws.toWorld(station, [pos[0], 0, pos[2]])); o.quaternion.copy(hq); o.scale.setScalar(scale); app.scene.add(o);
+    const home = ws.toWorld(station, [pos[0], pos[1] + (id === 'roller' ? 0.03 : 0.006) - low(o, station), pos[2]]); o.position.copy(home); o.updateMatrixWorld(true);
     const t = { id, obj: o, station, home, homeQuat: hq, pos: home.clone(), quat: hq.clone(), busy: false, speed: 14, scale,
-      to(p, q) { t.busy = true; t.pos.copy(p); if (q) t.quat.copy(q); }, jump(p, q) { t.to(p, q); o.position.copy(p); if (q) o.quaternion.copy(q); },
+      hop: 0, via: null, // via: ponto de passagem, para contornar um obstáculo em vez de cortar caminho por dentro dele
+      // ponto mais baixo em relação à origem, para um giro e escala quaisquer (guarda os últimos resultados)
+      low(q = t.quat, s = o.scale.x) {
+        const r = new V(0, 1, 0).applyQuaternion(Q1.copy(q).invert()), key = `${r.x.toFixed(3)},${r.y.toFixed(3)},${r.z.toFixed(3)}`; let m = lows.get(key);
+        if (m === undefined) { m = Infinity; const e = new THREE.Matrix4(), walk = (c, M) => { for (const k of c.children) { k.updateMatrix(); const N = new THREE.Matrix4().multiplyMatrices(M, k.matrix); if (k.isMesh) { const a = k.geometry.attributes.position.array, E = N.elements, x = r.x * E[0] + r.y * E[1] + r.z * E[2], y = r.x * E[4] + r.y * E[5] + r.z * E[6], z = r.x * E[8] + r.y * E[9] + r.z * E[10], w = r.x * E[12] + r.y * E[13] + r.z * E[14]; for (let i = 0; i < a.length; i += 3) { const h = a[i] * x + a[i + 1] * y + a[i + 2] * z + w; if (h < m) m = h; } } walk(k, N); } }; walk(o, e); if (lows.size > 60) lows.clear(); lows.set(key, m); }
+        return m * s; },
+      // encosta a ponta no ponto p sem atravessar a superfície que passa por ele
+      touch(p, q, clear = 0.04, jump) { const at = new V(...(TIP[id] || [0, 0, 0])).multiplyScalar(o.scale.x).applyQuaternion(q); at.set(p.x - at.x, p.y + clear - t.low(q), p.z - at.z); jump ? t.jump(at, q) : t.to(at, q); },
+      to(p, q) { t.busy = true; t.pos.copy(p); if (q) t.quat.copy(q); }, jump(p, q) { t.to(p, q); o.position.copy(p); t.hop = 0; if (q) o.quaternion.copy(q); },
       rest() { if (t.busy) { const s0 = o.scale.x; ws.tween(0.3, (k) => { if (!t.busy) o.scale.setScalar(THREE.MathUtils.lerp(s0, scale, k)); }); o.userData.open?.(0); } t.busy = false; t.pos.copy(home); t.quat.copy(hq); } };
     return (ws.tools[id] = t);
   };
@@ -47,15 +60,15 @@ export function createWorkshop(app) {
   tool('opener', 'opener', 'left', [-8.4, 0, -4], [0.05, PI / 2 - 0.12, 0], 0.88);
   tool('seam', 'knife', 'left', [9.3, 0, -4.7], [-PI / 2 - 0.75, PI / 2, 0, 'YXZ'], 0.72);
   // direita: nas margens do tapete de corte, fora da área da chapa
-  const M = CUTMAT[1], side = innerWidth > innerHeight ? 1.3 : 0; // em tela larga a chapa comprida fica deitada: abre espaço dos lados
+  const M = CUTMAT[1], side = innerWidth > innerHeight ? 2.7 : 0; // em tela larga a chapa comprida fica deitada: abre espaço dos lados
   tool('snips', 'snips', 'right', [11.9 + side, M, 3.2], [0, 0, 0], 0.94);
-  tool('knife', 'knife', 'right', [-12.2, M, 17.9], [-PI / 2 - 0.75, 0, 0], 0.8);
+  tool('knife', 'knife', 'right', [-12.2 - side, M, 17.9], [-PI / 2 - 0.75, 0, 0], 0.8);
   tool('pliers', 'pliers', 'right', [-12 - side, M, -3.2], [0, 0, 0], 0.95);
-  tool('wool', 'wool', 'right', [-11.4, M, -5.4], [0, 0.2, 0], 1);
+  tool('wool', 'wool', 'right', [-11.4, M, -6], [0, 0.2, 0], 1);
   tool('hammer', 'hammer', 'right', [12.6, 0, -9.2], [0.05, -PI / 2, PI / 2], 0.85);
   tool('glue', 'glue', 'center', [15.6, 0, -8.6], [PI, 0, 0], 0.95);
   tool('spray', 'spray', 'center', [11, 0, -12.2], [0, -0.35, 0], 1);
-  { const b = new Batch(mats.std); for (const [f, l] of [['left', [[-4.6, -4.4, 11, 3.6], [6, -4.3, 10, 2.8], [6.2, -9.5, 18, 5]]], ['right', [[12.2, 7, 4.4, 15], [-12, 13.4, 3, 11.5], [-11.4, -5.4, 5, 4], [7.6, -9.3, 13, 3], [-12.3, 2, 4, 12]]], ['center', [[15.6, -8.6, 4, 4], [11, -11.6, 5.5, 5.5]]]]) { for (const [x, z, w, d] of l) b.blob(w, d, [x, f === 'right' && z > -7 ? 0.17 : 0.02, z], 0.8); b.build(frames[f]); } }
+  { const b = new Batch(mats.std); for (const [f, l] of [['left', [[-4.6, -4.4, 11, 3.6], [6, -4.3, 10, 2.8], [6.2, -9.5, 18, 5]]], ['right', [[12.2 + side, 7, 4.4, 15], [-12 - side, 13.4, 3, 11.5], [-11.4, -6, 5, 4], [7.6, -9.3, 13, 3], [-12.3 - side, 2, 4, 12]]], ['center', [[15.6, -8.6, 4, 4], [11, -11.6, 5.5, 5.5]]]]) { for (const [x, z, w, d] of l) b.blob(w, d, [x, f === 'right' && z > -7 ? 0.17 : 0.02, z], 0.8); b.build(frames[f]); } }
 
   /* ---------- latas da estante ---------- */
   const slots = canSlots(), canObjs = {}, kraft = new THREE.MeshStandardMaterial({ color: '#8f7350', roughness: 0.95 });
@@ -74,6 +87,9 @@ export function createWorkshop(app) {
   });
   frames.left.add(lids);
   ws.cans = canObjs;
+  // esconde uma lata da estante enquanto ela está na mão do jogador
+  const setLid = (c) => { lids.setMatrixAt(c.index, c.away ? m4.makeScale(0, 0, 0) : m4.makeScale(c.def.r * 0.9, 1, c.def.r * 0.9).setPosition(c.slot[0], c.group.position.y + c.def.h, c.slot[2])); lids.instanceMatrix.needsUpdate = true; };
+  ws.takeCan = (id, away) => { const c = canObjs[id]; if (!c) return; c.away = away; c.group.visible = !away; setLid(c); };
   ws.refreshCans = () => { for (const c of Object.values(canObjs)) { const u = app.meta?.isUnlocked ? !!app.meta.isUnlocked('can', c.def.id) : true; c.unlocked = u; c.tag.visible = !u; c.body.material = u ? canMaterial(c.def.id) : c.wrap; } };
 
   /* ---------- potes, garrafa PET, malha, coletor ---------- */
@@ -82,8 +98,8 @@ export function createWorkshop(app) {
   const prop = (name, station, pos, rot, s = 1, f = draw[name]) => { const b = new Batch(mats.std), g = new THREE.Group(); b.name(name); f(b); b.build(g); g.name = `prop:${name}`; g.position.set(pos[0], pos[1] + 0.012, pos[2]); g.rotation.set(...rot); g.scale.setScalar(s); frames[station].add(g); return g; };
   const bin = (b) => { draw.bin(b); b.name('sobras'); pile(b, 'scrap', draw.curl, 1.25); };
   ws.pet = prop('bottle', 'left', [16.9, 0, -13.4], [0, -0.35, 0], 0.85); ws.meshRoll = prop('meshRoll', 'left', [-14.6, 0, -2.5], [0, 0.12, 0], 0.7);
-  ws.bin = prop('bin', 'left', [14.6, 0, -3.2], [0, 0.5, 0], 0.82, bin); ws.binRight = prop('bin', 'right', [18.2, 0, 13.5], [0, -0.4, 0], 0.72, bin);
-  { const b = new Batch(mats.std); for (const j of JARS) b.blob(8, 8, [j.pos[0], 0, j.pos[2] + 0.4], 0.8); b.blob(8, 8, [16.9, 0, -13.4]); b.blob(9, 6, [-14.6, 0, -2.2]); b.blob(12, 12, [14.6, 0, -2.8]); b.build(frames.left); b.blob(10, 10, [18.2, 0, 13.8]); b.build(frames.right); }
+  ws.bin = prop('bin', 'left', [14.6, 0, -3.2], [0, 0.5, 0], 0.82, bin); ws.binRight = prop('bin', 'right', [21, 0, 13.5], [0, -0.4, 0], 0.72, bin);
+  { const b = new Batch(mats.std); for (const j of JARS) b.blob(8, 8, [j.pos[0], 0, j.pos[2] + 0.4], 0.8); b.blob(8, 8, [16.9, 0, -13.4]); b.blob(9, 6, [-14.6, 0, -2.2]); b.blob(12, 12, [14.6, 0, -2.8]); b.build(frames.left); b.blob(10, 10, [21, 0, 13.8]); b.build(frames.right); }
 
   /* ---------- porta-chapas (direita) ---------- */
   ws.rack = prop('rack', 'right', [0, 0, -14.6], [0, 0, 0]); { const b = new Batch(mats.std); b.blob(20, 9, [0, 0, 0.4]); b.build(ws.rack); }
@@ -111,8 +127,10 @@ export function createWorkshop(app) {
   const place = ({ e, i }) => {
     let g; try { const src = e.build(); g = ws.bake(src); src.traverse((o) => o.userData?.api?.dispose?.()); } catch (err) { console.warn('[canforge] estante', err); return; }
     const box = new THREE.Box3().setFromObject(g, true), s = box.getSize(new V()); if (!isFinite(s.x)) return;
-    const k = Math.min(10.6 / Math.max(s.x, s.z * 0.8, 0.1), 11.5 / Math.max(0.1, s.y), 0.62), c = box.getCenter(new V());
-    const h = new THREE.Group(); g.scale.setScalar(k); g.position.set(-c.x * k, -box.min.y * k, -c.z * k); h.add(g); h.position.set(...shelfSlot(i)); h.rotation.y = 0.65 - (i % 4) * 0.18; frames.center.add(h);
+    let k = Math.min(10.6 / Math.max(s.x, s.z * 0.8, 0.1), 11.5 / Math.max(0.1, s.y), 0.62), c = box.getCenter(new V());
+    // girado na estante, o modelo cabe entre a parede e a frente da prateleira
+    const h = new THREE.Group(); h.rotation.y = 0.65 - (i % 4) * 0.18; h.add(g); const B = new THREE.Box3().setFromObject(h, true), dz = B.max.z - B.min.z; k = Math.min(k, 9.6 / dz); const back = (B.min.z - c.x * -Math.sin(h.rotation.y) - c.z * Math.cos(h.rotation.y)) * k, front = back + dz * k;
+    g.scale.setScalar(k); g.position.set(-c.x * k, -box.min.y * k, -c.z * k); h.position.set(...shelfSlot(i)); h.position.z = Math.min(-17.7 - front, Math.max(-27.6 - back, h.position.z)); frames.center.add(h);
     const it = { ...e, group: h }; it.off = input.add({ obj: h, station: 'center', px: 26, enabled: () => !ws.card.zoomed && !input.mode, tap: () => e.tap?.(it) }); shelf.items.push(it);
   };
 
@@ -153,8 +171,13 @@ export function createWorkshop(app) {
   ws.update = (dt) => {
     rig.update(dt);
     for (const t of [...ws.tweens]) { t.k = Math.min(1, t.k + dt / t.sec); t.fn(t.ease(t.k)); if (t.k >= 1) { ws.tweens.delete(t); t.done?.(); } }
-    for (const t of Object.values(ws.tools)) { const k = damp(t.busy ? t.speed : 7, dt); if (t.obj.position.distanceTo(t.pos) > 0.002 || t.obj.quaternion.angleTo(t.quat) > 0.002) { t.obj.position.lerp(t.pos, k); t.obj.quaternion.slerp(t.quat, k); } }
-    for (const c of Object.values(canObjs)) { const y = c.home + c.lift, d = y - c.group.position.y; if (Math.abs(d) > 0.005) { c.group.position.y += d * damp(12, dt); lids.setMatrixAt(c.index, m4.makeScale(c.def.r * 0.9, 1, c.def.r * 0.9).setPosition(c.slot[0], c.group.position.y + c.def.h, c.slot[2])); lids.instanceMatrix.needsUpdate = true; } }
+    for (const t of Object.values(ws.tools)) { const k = damp(t.busy ? t.speed : 7, dt); const p = t.obj.position; if (t.via && Math.hypot(p.x - t.via.x, p.z - t.via.z) < 1.2) t.via = null; const to = t.via || t.pos, d = Math.hypot(p.x - to.x, p.z - to.z);
+      if (t.hop < 0.002 && p.distanceTo(to) < 0.002 && t.obj.quaternion.angleTo(t.quat) < 0.002) continue;
+      // viagem longa: sobe primeiro, passa por cima do que houver e só então desce
+      const want = d > 0.9 && !(t.id === 'seam' && !t.via && t.busy) ? Math.min(t.station === 'center' ? Math.max(6, ws.headroom + 2) : t.id === 'hammer' ? 9 : 6, (d - 0.9) * (t.station === 'center' ? 2.6 : 1.1)) : 0, y0 = p.y - t.hop; t.hop += (want - t.hop) * damp(want > t.hop ? 20 : 26, dt); const go = want > 0.4 ? Math.min(1, t.hop / want) ** 2 : 1;
+      p.x += (to.x - p.x) * k * go; p.z += (to.z - p.z) * k * go; t.obj.quaternion.slerp(t.quat, k); p.y = y0 + (to.y - y0) * k * (d > 3 && to.y < y0 ? go * 0.35 : 1) + t.hop;
+      const floor = support(t) + 0.006 - t.low(t.obj.quaternion); if (p.y < floor && (t.busy || d > 0.3)) p.y = floor; }
+    for (const c of Object.values(canObjs)) { const y = c.home + c.lift, d = y - c.group.position.y; if (Math.abs(d) > 0.005) { c.group.position.y += d * damp(12, dt); setLid(c); } }
     for (const j of Object.values(ws.jars)) if (j.wob > 0) { j.wob = Math.max(0, j.wob - dt * 1.8); j.group.rotation.z = Math.sin(j.wob * 26) * j.wob * 0.13; }
     if (Math.abs(spinV) > 0.01) { table.rotation.y += spinV * dt; spinV *= Math.exp(-dt * 2.6); }
     if (shelf.queue.length && rig.settled) place(shelf.queue.shift());

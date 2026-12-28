@@ -4,24 +4,32 @@ import { createSheetPart } from '../sheet/sheet.js';
 import { resample, pathLength, BAD, CUE, GOOD } from '../scene/cues.js';
 import { V, FLAT, bounds, clamp, lerp, isPortrait, UP } from './craft-kit.js';
 
+export const LAY = 0.12; // folga da chapa sobre o tapete
 // deita a chapa no tapete de corte; devolve o holder (centro do contorno na origem do holder)
-export function layFlat(ctx, part, canId, y = 0.12) {
-  const { app, ws } = ctx, sheet = createSheetPart(part, { canId, quality: app.settings.quality }), b = bounds(part.outline), holder = new THREE.Group();
-  const turn = isPortrait() ? b.w > b.h * 1.15 : b.h > b.w * 1.3;
+// blank = folha inteira já deitada: a peça nasce exatamente onde foi marcada nela, sem girar nem centralizar
+export function layFlat(ctx, part, canId, blank = null) {
+  const { app, ws } = ctx, sheet = createSheetPart(part, { canId, quality: app.settings.quality, blank: blank && [-blank.W / 2, -blank.H / 2, blank.W / 2, blank.H / 2] }), b = bounds(part.outline), holder = new THREE.Group();
+  const turn = blank ? false : isPortrait() ? b.w > b.h * 1.15 : b.h > b.w * 1.3;
   sheet.position.set(-b.cx, -b.cy, 0); const flat = new THREE.Group(); flat.quaternion.copy(FLAT); flat.add(sheet); if (turn) flat.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new V(0, 0, 1), Math.PI / 2));
-  holder.add(flat); holder.quaternion.copy(ws.quat('right')); holder.position.copy(ws.toWorld('right', [ws.CUTMAT[0], ws.CUTMAT[1] + y, ws.CUTMAT[2]])); app.scene.add(holder); holder.updateMatrixWorld(true);
+  holder.add(flat); holder.quaternion.copy(ws.quat('right')); holder.position.copy(ws.toWorld('right', [ws.CUTMAT[0], ws.CUTMAT[1] + LAY, ws.CUTMAT[2]])); if (blank) { blank.holder.updateMatrixWorld(true); blank.sheet.localToWorld(holder.position.set(b.cx, b.cy, 0)); } app.scene.add(holder); holder.updateMatrixWorld(true);
   return { holder, flat, sheet, api: sheet.userData.api, b, turn, w: turn ? b.h : b.w, h: turn ? b.w : b.h };
 }
 export function dropSheet(ctx, s) { ctx.app.scene.remove(s.holder); s.api.dispose?.(); }
 
-export function startCut(ctx, part, canId, done, { free = false } = {}) {
-  const { app, ws } = ctx, { cues, input, tools } = ws, S = layFlat(ctx, part, canId), { api, sheet } = S;
+// o retalho sobe por cima da peça e vai para o balde (por baixo está a bancada)
+export function tossWaste(ctx, S, done) {
+  const { app, ws } = ctx; S.api.setCut(0.9); const w = S.api.waste, P = new THREE.Group(), p0 = S.holder.position.clone(), bin = ws.binRight.getWorldPosition(new V()).add(new V(0, 6.6, 0)); P.position.copy(p0); app.scene.add(P); P.updateMatrixWorld(true); P.attach(w);
+  return ws.tween(1.2, (k) => { const u = clamp((k - 0.34) / 0.26, 0, 1), a = u * u * (3 - 2 * u), f = clamp((k - 0.52) / 0.48, 0, 1), e = f * f * (3 - 2 * f); P.position.lerpVectors(p0, bin, e); P.position.y += a * 5 * (1 - e) + Math.sin(e * Math.PI) * 5; P.scale.setScalar(lerp(1, 0.16, e)); P.rotation.set(e * 0.6, 0, -e * 1.2); }, () => { P.removeFromParent(); S.api.setCut(1); S.api.setGuides?.(false); done(); }, (k) => k);
+}
+
+export function startCut(ctx, part, canId, done, { free = false, blank = null } = {}) {
+  const { app, ws } = ctx, { cues, input, tools } = ws, S = layFlat(ctx, part, canId, blank), { api, sheet } = S, at0 = ws.frames.right.worldToLocal(S.holder.position.clone());
   api.setOps((part.ops || []).map(() => 0)); api.setCut(0); api.setGuides?.(true);
   const loops = [...(part.holes || []).map((l) => ({ l, hole: true })), { l: part.outline, hole: false }];
   let li = 0, P = [], len = 0, step = 0, head = 0, dir = 0, qSum = 0, qN = 0, segQ = 0, segN = 0, segAt = 0, snipAt = 0, dots, kerf, marker, start, demo, down = false, last = null, lost = false, dead = false, busy = false, tool = tools.snips, touched = false;
   const kerfs = [], assist = () => app.meta?.assist?.cutTolerance || 1;
   const world = (p) => sheet.localToWorld(api.flatToLocal(p[0], p[1]));
-  const stage = { station: 'right', kind: 'cut', canId, get untouched() { return !touched; }, view: { t: [0, 0.3, ws.CUTMAT[2]], el: 64, az: 0, w: Math.max(S.w + 3.2, 9), h: Math.max(S.h + 5, 13), min: 20 }, dispose() { dead = true; clear(); kerfs.forEach((k) => cues.remove(k)); tools.snips.rest(); tools.knife.rest(); ctx.loop('snip', false); if (!stage.kept) dropSheet(ctx, S); } };
+  const stage = { station: 'right', kind: 'cut', canId, get untouched() { return !touched; }, view: { t: [at0.x, 0.3, at0.z], el: 64, az: 0, w: Math.max(S.w + 3.2, blank ? 12 : 9), h: Math.max(S.h + 5, 13), min: 20 }, dispose() { dead = true; clear(); kerfs.forEach((k) => cues.remove(k)); tools.snips.rest(); tools.knife.rest(); ctx.loop('snip', false); if (!stage.kept) dropSheet(ctx, S); } };
   const clear = () => { [dots, marker, start, demo].forEach((m) => cues.remove(m)); dots = marker = start = demo = null; };
   function build(from = 0, pts = null) { // caminho fechado começando em `from`
     const src = pts || P; const n = src.length - 1, q = []; for (let i = 0; i <= n; i++) q.push(src[(from + i) % n]); P = q;
@@ -42,7 +50,7 @@ export function startCut(ctx, part, canId, done, { free = false } = {}) {
     const p = P[head], a = P[Math.max(0, head - 3)], b = P[Math.min(P.length - 1, head + 3)]; tan.subVectors(b, a); if (dir < 0) tan.negate(); if (tan.lengthSq() < 1e-6) tan.set(0, 0, -1); tan.y = 0; tan.normalize();
     marker?.position.copy(p);
     if (tool === tools.knife) { qa.copy(ws.quat('right', [0.15, 0, -0.5])); } else { mx.lookAt(new V(), tan, UP); qa.setFromRotationMatrix(mx).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), -0.42)); }
-    const sc = tool === tools.snips ? 0.7 : 0.75; tool.obj.scale.setScalar(sc); const pos = p.clone(); pos.y += 0.1; jump === 'now' ? tool.jump(pos, qa) : tool.to(pos, qa); tool.speed = down ? 34 : 10;
+    const sc = tool === tools.snips ? 0.7 : 0.75; tool.obj.scale.setScalar(sc); tool.touch(p, qa); tool.speed = down ? 34 : 10;
   }
   const feel = (d) => clamp(1.04 - Math.max(0, d - 7 * assist()) / (38 * assist()), 0, 1);
   function flush(force) { const pct = head / (P.length - 1), n = clamp(Math.round(len / 2.2), 3, 14); if (!segN || (!force && pct - segAt < 1 / n)) return; const q = segQ / segN; segAt = pct; segQ = segN = 0; app.events.emit('cut:segment', { quality: q }); kerf.userData.color = q > 0.8 ? '#fff6d8' : '#cfd4d8'; if (q > 0.8) app.gfx?.particles?.glint?.(P[head]); }
@@ -68,7 +76,7 @@ export function startCut(ctx, part, canId, done, { free = false } = {}) {
     head = P.length - 1; dots.userData.progress = kerf.userData.progress = 1; flush(true); ctx.loop('snip', false); ctx.play('click'); input.vibrate(14); app.gfx?.particles?.glint?.(P[0]); busy = true; down = false; clear();
     if (++li < loops.length) { ws.tween(0.22, () => {}, () => { if (!dead) { busy = false; begin(); } }); return; }
     tool.rest(); const acc = qN ? clamp(qSum / qN, 0, 1) : 0.8; stage.mode = null;
-    ws.tween(0.6, (k) => api.setCut(lerp(0.9, 1, k)), () => { if (dead) return; kerfs.forEach((k) => cues.remove(k)); kerfs.length = 0; api.setCut(1); api.setGuides?.(false); if (!free) app.events.emit('cut:done', { accuracy: acc, partId: part.id }); ctx.scraps.add(canId, part.stock, S.holder.position.clone().add(new V(0, 0.5, 0))); stage.kept = true; done(acc, S); }, (k) => k);
+    tossWaste(ctx, S, () => { if (dead) return; kerfs.forEach((k) => cues.remove(k)); kerfs.length = 0; if (!free) app.events.emit('cut:done', { accuracy: acc, partId: part.id }); ctx.scraps.add(canId, part.stock, S.holder.position.clone().add(new V(0, 0.5, 0))); stage.kept = true; done(acc, S); });
   }
   stage.mode = {
     down(p) {
@@ -82,7 +90,7 @@ export function startCut(ctx, part, canId, done, { free = false } = {}) {
     up() { down = false; last = null; ctx.loop('snip', false); if (marker) marker.material.color.set(CUE); }, cancel() { this.up(); },
   };
   const inSheet = (p) => { const h = input.hit(p, UP, S.holder.position); if (!h) return false; const l = S.holder.worldToLocal(h); return Math.abs(l.x) < S.w / 2 + 1 && Math.abs(l.z) < S.h / 2 + 1; };
-  const y0 = S.holder.position.y; S.holder.position.y = y0 + 9; busy = true; ws.tween(0.5, (k) => { S.holder.position.y = y0 + 9 * (1 - k); S.holder.updateMatrixWorld(true); }, () => { ctx.play('clink', { volume: 0.4 }); ctx.whenReady('right', () => { if (!dead) { busy = false; begin(); } }); });
+  const y0 = S.holder.position.y, fall = blank ? 0 : 9; S.holder.position.y = y0 + fall; busy = true; ws.tween(blank ? 0.05 : 0.5, (k) => { S.holder.position.y = y0 + fall * (1 - k); S.holder.updateMatrixWorld(true); }, () => { ctx.play('clink', { volume: 0.4 }); ctx.whenReady('right', () => { if (!dead) { busy = false; begin(); } }); });
   return stage;
 }
 
@@ -101,7 +109,7 @@ export function startSand(ctx, part, canId, S, done) {
   let last = null;
   stage.mode = {
     down(p) { if (input.dist(p, next.position) < 44) return { up: () => { ctx.play('click'); end(false); } }; const h = input.hit(p, UP, c); if (!h || (h.distanceTo(c) > Math.max(S.w, S.h) / 2 + 4 && input.dist(p, tools.wool.obj.position) > 60)) return false; last = h; ctx.loop('sand', true); return true; },
-    move(p) { const h = !ended && input.hit(p, UP, c); if (!h) return; const q = h.clone(); q.y += 0.05; tools.wool.speed = 26; tools.wool.to(q, ws.quat('right', [0, h.x * 0.5, 0])); if (h.distanceTo(c) < Math.max(S.w, S.h) / 2 + 2.5) { t = clamp(t + Math.min(2, h.distanceTo(last)) / need, 0, 1); if (Math.random() < 0.3) app.gfx?.particles?.dust?.(q); spikes.material.opacity = 1 - t; glow.userData.progress = t; } last = h; if (t >= 1) end(true); },
+    move(p) { const h = !ended && input.hit(p, UP, c); if (!h) return; const q = h.clone(); tools.wool.speed = 26; tools.wool.touch(q, ws.quat('right', [0, h.x * 0.5, 0]), 0.03); if (h.distanceTo(c) < Math.max(S.w, S.h) / 2 + 2.5) { t = clamp(t + Math.min(2, h.distanceTo(last)) / need, 0, 1); if (Math.random() < 0.3) app.gfx?.particles?.dust?.(q); spikes.material.opacity = 1 - t; glow.userData.progress = t; } last = h; if (t >= 1) end(true); },
     up() { ctx.loop('sand', false); }, cancel() { ctx.loop('sand', false); },
   };
   return stage;

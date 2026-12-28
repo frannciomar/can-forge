@@ -23,7 +23,9 @@ export function labelMapper(part, canId, bbox) {
     v = hh > 0.485 ? 0.5 : Math.min(0.985 - hh, Math.max(0.015 + hh, v)); // não sai da chapa da lata
   }
   const flip = (part.stock === 'inner' ? -1 : 1) * (part.place?.mirrorX ? -1 : 1); // peça espelhada continua com texto legível
-  return (x, y) => { const X = (x - cx) * flip, Y = y - cy; return [u + (X * ca + Y * sa) / wrap / scale, v + (Y * ca - X * sa) / d.h / scale]; };
+  const f = (x, y) => { const X = (x - cx) * flip, Y = y - cy; return [u + (X * ca + Y * sa) / wrap / scale, v + (Y * ca - X * sa) / d.h / scale]; };
+  f.at = (x, y) => { const [a, b] = f(x, y); return { u: a, v: b, scale, rot }; }; // para recortar uma peça desta chapa sem a estampa mudar de lugar
+  return f;
 }
 
 const dashTex = new Map();
@@ -48,7 +50,7 @@ const kerfMaterial = () => { // fenda escura com os dois lábios de metal vivo
   return dashTex.get('kerf');
 };
 
-export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium' } = {}) {
+export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium', blank = null /* [x0,y0,x1,y1] da folha de onde sai a peça */ } = {}) {
   const g = new THREE.Group(), ops = part.ops || [], stock = part.stock || 'can';
   const outline = clean(part.outline, true), holes = (part.holes || []).map((h) => clean(h, false));
   const bbox = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -126,7 +128,7 @@ export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium' 
   let cut = null, cutT = 1;
   function buildCut() {
     const m = Math.min(1.1, Math.max(0.5, Math.max(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY) * 0.12));
-    const rect = [[bbox.minX - m, bbox.minY - m], [bbox.maxX + m, bbox.minY - m], [bbox.maxX + m, bbox.maxY + m], [bbox.minX - m, bbox.maxY + m]];
+    const [x0, y0, x1, y1] = blank || [bbox.minX - m, bbox.minY - m, bbox.maxX + m, bbox.maxY + m], rect = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     const waste = new THREE.Group(); waste.name = 'waste'; g.add(waste);
     const piece = (loop, hole) => {
       const s = new THREE.Shape(V2(loop)); if (hole) s.holes.push(new THREE.Path(V2(hole)));
@@ -162,14 +164,16 @@ export function createSheetPart(part, { canId = 'ruby-cola', quality = 'medium' 
     outline3D: () => part.outline.map(([x, y]) => def.point(x, y)),
     foldLine3D(i) { const op = ops[i]; if (op?.line) return op.line.map(([x, y]) => def.point(x, y)); const c = op?.center || 0; return op?.axis === 'y' ? [def.point(bbox.minX, c), def.point(bbox.maxX, c)] : [def.point(c, bbox.minY), def.point(c, bbox.maxY)]; },
     flatToLocal: (x, y) => def.point(x, y),
+    /** Rótulo {u,v,scale,rot} sob um ponto da chapa (null em PET/malha). */
+    labelAt: (x, y) => toUV.at?.(x, y) ?? null,
     normalAt(x, y) { def.frame(x, y, P, N, Tx, Ty); return N.clone(); },
-    /** 0 = chapa retangular com molde pontilhado; o traço vira corte conforme t; de 0,9 a 1 o retalho se solta. */
+    /** 0 = chapa retangular com molde pontilhado; o traço vira corte conforme t; de 0,9 a 1 o retalho se solta e sobe (embaixo está a bancada). */
     setCut(t) {
       cutT = t;
       if (t >= 1) { if (cut) { cut.waste.visible = false; [...cut.guides, ...cut.kerfs].forEach((x) => (x.m.visible = false)); } return; }
       cut ??= buildCut();
       cut.waste.visible = true; const k = Math.max(0, (t - 0.9) / 0.1), prog = Math.min(1, t / 0.9);
-      cut.frame.position.z = -k * k * 2.2; cut.frame.rotation.x = k * 0.12; cut.plugs.forEach((p, i) => { p.position.z = -k * k * (2.6 + i * 0.4); });
+      cut.waste.position.z = k * k * 2.2;
       const seg = (rb, from, to) => { const m = rb.count / 6, a = Math.round(from * m), b = Math.round(to * m); rb.geo.setDrawRange(a * 6, (b - a) * 6); rb.m.visible = b > a; if (rb.m.visible) refreshRibbon(rb); };
       cut.guides.forEach((x) => seg(x, prog, 1)); cut.kerfs.forEach((x) => seg(x, 0, prog));
     },

@@ -50,6 +50,8 @@ export function createCraft(app) {
     refocus(st) { if (st === 'center') ws.setCenterView(stages.center?.view || board?.view?.() || null); else rig.setFocus(st, stages[st]?.view || (st === 'left' && need === 'can' ? ws.view.shelfCans : null)); settled = 0; },
     whenReady(station, fn) { waits.push({ station, fn }); },
     sheetsChanged: () => drawRack(),
+    // onde a chapa nova vai parar no porta-chapas (a mais recente fica na frente)
+    rackPose(canId) { const k = clamp(sheets.length - 1, 0, 5), c = CAN_BY_ID[canId], q = ws.quat('right', [Math.PI / 2 - 0.16, 0, 0]); return { quat: q, pos: ws.rack.localToWorld(new V(0, 1.4 + c.h * 0.26 + 1.3, -1.85 + k * 0.92)) }; },
     get timers() { return app.meta?.timers || fallbackTimers; },
     get board() { return board; }, stages, setStage, sheets: () => sheets, cost, takeSheet, store,
   };
@@ -96,8 +98,8 @@ export function createCraft(app) {
   // materiais avulsos: garrafa PET e rolo de malha
   let stockHalo = null;
   for (const [k, o, h] of [['pet', ws.pet, 6], ['mesh', ws.meshRoll, 2]]) input.add({ obj: o, station: 'left', px: 34, point: (v) => v.set(0, h, 0).applyMatrix4(o.matrixWorld), enabled: () => !!mode && !busyLeft(), tap: () => {
-    ctx.play('clink'); if (mode === 'creator') { creator.useStock(k); return rig.goto('right'); } stock[k] = Math.max(stock[k], 4); store(); if (need !== k) return; need = null; stockHalo = cues.remove(stockHalo); const m = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), getMaterial(k)); m.position.copy(ws.toWorld('left', [o.position.x, 6, o.position.z])); app.scene.add(m);
-    ws.fly(m, ws.toWorld('right', [0, 2, 6]), { sec: 0.8, lift: 14, spin: 3, done: () => { app.scene.remove(m); m.geometry.dispose(); } }); rig.goto('right'); beginCut(partNow, sheets[sel]?.canId || 'ruby-cola'); } });
+    ctx.play('clink'); if (mode === 'creator') { creator.useStock(k); return rig.goto('right'); } stock[k] = Math.max(stock[k], 4); store(); if (need !== k) return; need = null; stockHalo = cues.remove(stockHalo); const m = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), getMaterial(k)); m.position.copy(ws.toWorld('left', [o.position.x, 11, o.position.z])); app.scene.add(m);
+    ws.fly(m, ws.toWorld('right', [0, 2, 6]), { sec: 0.8, lift: 14, quat: ws.quat('right').multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))), done: () => { app.scene.remove(m); m.geometry.dispose(); } }); rig.goto('right'); beginCut(partNow, sheets[sel]?.canId || 'ruby-cola'); } });
   for (const j of Object.values(ws.jars)) input.add({ obj: j.group, station: 'left', px: 30, point: (v) => v.set(0, 3, 0).applyMatrix4(j.group.matrixWorld), enabled: () => !!mode && !busyLeft(), tap: () => { j.wob = 1; ctx.play('clink'); if (mode === 'creator') creator.jar(j.id); } });
   // tocar na parede da estante aproxima; tocar de novo afasta
   input.onBlank = (p) => {
@@ -219,7 +221,7 @@ export function createCraft(app) {
       const s = stages[rig.station]; if (s?.mode) { if (proxyFor !== s) { proxyFor = s; prox = proxy(s); } input.mode = prox; } else input.mode = null;
       settled = rig.settled ? settled + dt : 0; if (waits.length && settled > 0.32 && !menuOpen) { const run = waits.filter((w) => w.station === rig.station); waits = waits.filter((w) => w.station !== rig.station); run.forEach((w) => w.fn()); }
       // chapa deitada espelha o teto: baixa o reflexo para a estampa continuar legível
-      const base = app.settings.quality === 'low' ? 0.95 : 0.72, dim = /^(cut|sand|cr-shape|shape|cr-bend)$/.test(s?.kind) ? 0.5 : 1; env += (base * dim - env) * Math.min(1, dt * 3); if (app.scene) app.scene.environmentIntensity = env;
+      const base = app.settings.quality === 'low' ? 0.95 : 0.72, dim = /^(cut|sand|cr-shape|shape|cr-bend|cr-cut)$/.test(s?.kind) ? 0.5 : 1; env += (base * dim - env) * Math.min(1, dt * 3); if (app.scene) app.scene.environmentIntensity = env;
       for (const st of Object.values(stages)) st?.update?.(dt); board?.update(dt); drawDrops(dt); creator.update?.(dt);
       if (mode && !menuOpen && lastHint && input.idle > 14 && (reHint += dt) > 16) { reHint = 0; events.emit('hint', lastHint); }
     },

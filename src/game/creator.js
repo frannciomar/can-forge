@@ -7,8 +7,8 @@ import { CAN_BY_ID } from '../data/cans.js';
 import { buildPart } from '../sheet/assemble.js';
 import { lathe } from '../sheet/geo.js';
 import { createSheetPart } from '../sheet/sheet.js';
-import { V, UP, clamp, lerp, makeLabel, bounds, disposeTree } from './craft-kit.js';
-import { layFlat, startCut, dropSheet } from './craft-cut.js';
+import { V, UP, clamp, makeLabel, bounds, disposeTree, seat, lowestY } from './craft-kit.js';
+import { layFlat, startCut, dropSheet, tossWaste, LAY } from './craft-cut.js';
 import { SHAPES, HARDWARE, scalePart, bakeOp, cleanStroke, toModel } from './creator-kit.js';
 
 const TOKENS = ['tip', 'roll', 'mirror', 'copy', 'parts', 'trash', 'photo', 'save'];
@@ -70,43 +70,50 @@ export function createCreator(ctx) {
     const c = CAN_BY_ID[id], w = kind ? 18 : Math.min(20, c.r * 6.283 * 0.94), h = kind ? 12 : Math.min(12.5, c.h * 0.88); clearBlank();
     const part = { id: 'blank', kind: 'sheet', stock: kind || 'can', outline: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], ops: [] }; blank = layFlat(ctx, part, id); blank.W = w; blank.H = h;
     if (blank.turn) { blank.flat.quaternion.setFromAxisAngle(new V(1, 0, 0), -Math.PI / 2); blank.turn = false; blank.w = w; blank.h = h; } // folha sempre deitada: sobra espaço para os gabaritos
-    const p = ws.toWorld('right', [0, ws.CUTMAT[1] + 0.12, 5]); blank.holder.position.copy(p).y += 8; ws.fly(blank.holder, p, { sec: 0.45, lift: 0, done: () => ctx.play('clink', { volume: 0.5 }) }); shapeStage();
+    const p = ws.toWorld('right', [0, ws.CUTMAT[1] + LAY, 5]); blank.holder.position.copy(p).y += 8; ws.fly(blank.holder, p, { sec: 0.45, lift: 0, done: () => ctx.play('clink', { volume: 0.5 }) }); shapeStage();
   }
   function clearBlank() { if (trace) { cues.remove(trace.line); trace = null; } if (blank) dropSheet(ctx, blank); blank = null; }
   const flatAt = (p) => { const h = input.hit(p, UP, blank.holder.position); if (!h) return null; const l = blank.sheet.worldToLocal(h); return [l.x, l.y]; };
-  const wpt = ([x, y]) => blank.sheet.localToWorld(new V(x, y, 0.05));
+  const wpt = ([x, y]) => blank.sheet.localToWorld(new V(x, y, 0.02));
   function shapeStage() {
     ctx.hint('craft.cr.shape'); ctx.tool('snips'); let line = null, pts = null; const S = blank;
     const stage = { station: 'right', kind: 'cr-shape', view: { t: [0, 0.3, 10], el: 56, az: 0, w: Math.max(S.w + 4.5, 19), h: S.h + 17, min: 30 }, dispose() { line = cues.remove(line); } };
     const stop = () => { ctx.loop('snip', false); tools.snips.rest(); line = cues.remove(line); };
     const move = (q) => {
-      const g = flatAt(q); if (!g) return; g[0] = clamp(g[0], -S.W / 2, S.W / 2); g[1] = clamp(g[1], -S.H / 2, S.H / 2); const l = pts.at(-1), d = Math.hypot(g[0] - l[0], g[1] - l[1]); if (d < 0.12) return; pts.push(g);
+      const g = flatAt(q); if (!g) return; g[0] = clamp(g[0], EDGE - S.W / 2, S.W / 2 - EDGE); g[1] = clamp(g[1], EDGE - S.H / 2, S.H / 2 - EDGE); const l = pts.at(-1), d = Math.hypot(g[0] - l[0], g[1] - l[1]); if (d < 0.12) return; pts.push(g);
       if (pts.length % 8 === 0) { ctx.play('snip', { volume: 0.5 }); app.gfx?.particles?.shavings?.(wpt(g), ctx.canColor(canId)); }
       cues.remove(line); line = cues.ribbon(pts.map(wpt), UP, 0.13, '#fff6d8'); line.userData.progress = 1;
       const w = wpt(g), a = wpt(pts[Math.max(0, pts.length - 4)]), dir = w.clone().sub(a).setY(0); tools.snips.obj.scale.setScalar(0.7); tools.snips.speed = 34; tools.snips.obj.userData.open(0.5 + 0.5 * Math.cos(pts.length));
-      if (dir.lengthSq() > 1e-4) tools.snips.to(w, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new V(), dir, UP)).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), -0.42)));
+      if (dir.lengthSq() > 1e-4) tools.snips.touch(w, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new V(), dir, UP)).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), -0.42)));
     };
     stage.mode = {
       down(p) {
         if (!blank) return false; const f = flatAt(p); if (!f || Math.abs(f[0]) > S.W / 2 + 0.6 || Math.abs(f[1]) > S.H / 2 + 0.6) return false;
         if (trace) { const s = [...trace.pos]; return { move: (q) => { const g = trace && flatAt(q); if (!g) return; trace.pos = [s[0] + g[0] - f[0], s[1] + g[1] - f[1]]; redraw(); }, up: (q) => { if (q.path < 12) cutTrace(); }, cancel() {} }; }
-        pts = [f]; ctx.loop('snip', true); return { move, up: () => { stop(); const o = cleanStroke(pts); if (!o) return ctx.hint('craft.cr.small'); events.emit('cut:segment', { quality: 1 }); toWork(o); }, cancel: stop };
+        pts = [[clamp(f[0], EDGE - S.W / 2, S.W / 2 - EDGE), clamp(f[1], EDGE - S.H / 2, S.H / 2 - EDGE)]]; ctx.loop('snip', true); return { move, up: () => { stop(); const o = cleanStroke(pts); if (!o) return ctx.hint('craft.cr.small'); events.emit('cut:segment', { quality: 1 }); toWork(o); }, cancel: stop };
       },
       pinch(k, a) { if (!trace) return false; trace.k = clamp(trace.k * k, 0.3, 2.6); trace.a -= a; redraw(); return true; },
       wheel(d) { if (!trace) return false; trace.k = clamp(trace.k * (1 - d * 0.001), 0.3, 2.6); redraw(); return true; },
     };
     ctx.setStage('right', stage); showTokens();
   }
-  const tracePts = () => { const c = Math.cos(trace.a), s = Math.sin(trace.a); return trace.o.map(([x, y]) => [clamp((x * c - y * s) * trace.k + trace.pos[0], -blank.W / 2, blank.W / 2), clamp((x * s + y * c) * trace.k + trace.pos[1], -blank.H / 2, blank.H / 2)]); };
-  function redraw() { cues.remove(trace.line); const p = tracePts(); trace.line = cues.dots([...p, p[0]].map(wpt), { size: 8, color: CUE }); }
-  const newPart = (outline) => ({ id: `free${Date.now() % 1e6}`, name: app.i18n.t('craft.cr.name'), kind: 'sheet', stock: blankKind || 'can', outline, ops: [], tool: 'snips' });
+  const EDGE = 0.12; // o contorno nunca encosta na borda da folha
+  // gabarito inteiro dentro da folha: reduz se não couber e para na borda, sem deformar o desenho
+  function fit() { const c = Math.cos(trace.a), s = Math.sin(trace.a), b = bounds(trace.o.map(([x, y]) => [x * c - y * s, x * s + y * c])), W = blank.W / 2 - EDGE, H = blank.H / 2 - EDGE; trace.k = Math.min(trace.k, W * 2 / b.w, H * 2 / b.h); trace.pos = [clamp(trace.pos[0], -W - b.x0 * trace.k, W - b.x1 * trace.k), clamp(trace.pos[1], -H - b.y0 * trace.k, H - b.y1 * trace.k)]; }
+  const tracePts = () => { const c = Math.cos(trace.a), s = Math.sin(trace.a); return trace.o.map(([x, y]) => [(x * c - y * s) * trace.k + trace.pos[0], (x * s + y * c) * trace.k + trace.pos[1]]); };
+  function redraw() { fit(); cues.remove(trace.line); const p = tracePts(); trace.line = cues.dots([...p, p[0]].map(wpt), { size: 8, color: CUE }); }
+  // a peça leva a estampa do ponto exato da folha de onde saiu
+  const newPart = (outline) => { const b = bounds(outline), l = blank.api.labelAt(b.cx, b.cy); return { id: `free${Date.now() % 1e6}`, name: app.i18n.t('craft.cr.name'), kind: 'sheet', stock: blankKind || 'can', outline, ops: [], tool: 'snips', ...(l && { label: l }) }; };
+  const still = (view) => ctx.setStage('right', { station: 'right', kind: 'cr-cut', view, mode: null, dispose() {} });
+  // depois de solta, a peça desliza até o meio do tapete para ser dobrada
+  function toCentre(part, S) { const a = S.holder.position.clone(), c = ws.toWorld('right', [ws.CUTMAT[0], ws.CUTMAT[1] + LAY, ws.CUTMAT[2]]); ws.tween(0.12 + a.distanceTo(c) * 0.03, (k) => { S.holder.position.lerpVectors(a, c, k); S.holder.position.y += Math.sin(k * Math.PI) * 0.8; S.holder.updateMatrixWorld(true); }, () => { cutting = false; bendStage(part, S); }); }
   function cutTrace() {
-    if (!trace || !blank) return; const part = newPart(tracePts()); cutting = true; clearBlank();
-    ctx.setStage('right', startCut(ctx, part, canId, (acc, S) => { ctx.stages.right = null; cutting = false; events.emit('cut:done', { accuracy: acc, partId: part.id }); bendStage(part, S); }, { free: true })); showTokens();
+    if (!trace || !blank) return; const part = newPart(tracePts()); cutting = true; const st = startCut(ctx, part, canId, (acc, S) => { ctx.stages.right = null; still(st.view); events.emit('cut:done', { accuracy: acc, partId: part.id }); toCentre(part, S); }, { free: true, blank }); clearBlank();
+    ctx.setStage('right', st); showTokens();
   }
   function toWork(o) {
-    const part = newPart(o); clearBlank(); const S = layFlat(ctx, part, canId); S.api.setCut(0); ws.tween(0.5, (k) => S.api.setCut(lerp(0.88, 1, k)));
-    events.emit('cut:done', { accuracy: 0.9, partId: part.id }); ctx.scraps.add(canId, part.stock, S.holder.position.clone()); ctx.play('ding', { volume: 0.5 }); bendStage(part, S);
+    const part = newPart(o), S = layFlat(ctx, part, canId, blank); cutting = true; clearBlank(); still(ctx.stages.right?.view);
+    events.emit('cut:done', { accuracy: 0.9, partId: part.id }); ctx.play('ding', { volume: 0.5 }); tossWaste(ctx, S, () => { ctx.scraps.add(canId, part.stock, S.holder.position.clone().add(new V(0, 0.5, 0))); toCentre(part, S); });
   }
 
   /* ---------- vincos livres ---------- */
@@ -138,7 +145,7 @@ export function createCreator(ctx) {
   function rebuild(ops) { const { S, part } = work; part.ops = ops; const s = createSheetPart(part, { canId: work.canId, quality: app.settings.quality }); s.position.copy(S.sheet.position); S.flat.remove(S.sheet); S.api.dispose?.(); S.flat.add(s); S.sheet = s; S.api = s.userData.api; S.holder.updateMatrixWorld(true); }
   function addLive(op, span, unit) {
     const base = work.part.ops; rebuild([...base, op]); const { S } = work, ones = base.map(() => 1), o = work.part.outline, k = op.axis === 'y' ? 1 : 0;
-    const at = (v) => { S.api.setOps([...ones, v]); let m = Infinity; for (const p of S.api.outline3D()) m = Math.min(m, S.sheet.localToWorld(p).y); S.holder.position.y += ws.toWorld('right', ws.CUTMAT).y + 0.12 - m; S.holder.updateMatrixWorld(true); };
+    const at = (v) => { S.api.setOps([...ones, v]); seat(S.holder, ws.toWorld('right', ws.CUTMAT).y + LAY - 0.03); };
     const score = op.type === 'fold' ? ([x, y]) => (op.line[1][0] - op.line[0][0]) * (y - op.line[0][1]) - (op.line[1][1] - op.line[0][1]) * (x - op.line[0][0]) : op.type === 'twist' ? (p) => p[0] + p[1] : op.type === 'dome' ? (p) => p[0] : (p) => p[k];
     const hp = o.reduce((m, p) => (score(p) > score(m) ? p : m)), h = cues.marker('grab', CUE, 60); let v = 0, tick = 0;
     const put = () => { h.position.copy(S.sheet.localToWorld(S.api.flatToLocal(hp[0], hp[1]))); label.visible = true; label.position.copy(h.position).y += 1.8; label.userData.set(`${Math.round(span * v)}${unit}`); }; at(0); put(); ctx.hint('craft.cr.angle');
@@ -146,7 +153,7 @@ export function createCreator(ctx) {
     events.emit('tool', { id: op.type === 'dome' ? 'hammer' : 'pliers' });
   }
   function endLive(apply = true) { const L = work?.live; if (!L) return; work.live = null; cues.remove(L.h); label.visible = false; if (!apply) return; const v = L.v, ok = Math.abs(v) >= 0.03; rebuild(ok ? [...L.base, bakeOp(L.op, v)] : L.base); if (ok) events.emit('fold:done', { accuracy: 0.9, partId: work.part.id, op: L.op.type }); }
-  function polish() { const p = work.S.holder.position.clone(), w = tools.wool; w.speed = 16; ctx.loop('sand', true); ws.tween(0.9, (k) => { w.to(p.clone().add(new V(Math.sin(k * 25) * 2.6, 0.3, Math.cos(k * 13) * 1.6)), ws.quat('right')); if (Math.random() < 0.3) app.gfx?.particles?.dust?.(w.pos); }, () => { w.rest(); ctx.loop('sand', false); events.emit('sand:done'); app.gfx?.particles?.glint?.(p); }); }
+  function polish() { const p = work.S.holder.position.clone(), w = tools.wool, top = new THREE.Box3().setFromObject(work.S.holder, true).max.y; w.speed = 16; ctx.loop('sand', true); ws.tween(0.9, (k) => { const at = p.clone().add(new V(Math.sin(k * 25) * 2.6, 0, Math.cos(k * 13) * 1.6)); at.y = top; w.touch(at, ws.quat('right'), 0.04); if (Math.random() < 0.3) app.gfx?.particles?.dust?.(w.pos); }, () => { w.rest(); ctx.loop('sand', false); events.emit('sand:done'); app.gfx?.particles?.glint?.(p); }); }
 
   /* ---------- tapete ---------- */
   function mountWork() { if (!work) return; endLive(); const { part, canId: c, S } = work, from = S.holder.position.clone(); ctx.setStage('right', null); addPiece(part, c, from); }
@@ -159,7 +166,13 @@ export function createCreator(ctx) {
       part.ops = part.ops.map((o) => { const r = { ...o }; if (r.line) r.line = r.line.map(f); if (r.center != null) r.center -= r.axis === 'y' ? b.cy : b.cx; return r; });
     }
     const p = build({ part, canId: c, pos: [0, 0, 0], quat: q.toArray(), mirror: false }), y = p.obj.getWorldPosition(new V()).y - new THREE.Box3().setFromObject(p.obj, true).min.y;
-    const rr = n ? Math.min(11, 5 + n * 0.8) : 0; p.pos = [Math.cos(n * 2.4) * rr, y, Math.sin(n * 2.4) * rr]; p.obj.position.fromArray(p.pos); pieces.push(p); sel = pieces.length - 1; persist(); rig.goto('center'); placeStage(); ctx.play('whoosh', { volume: 0.4 });
+    const rr = n ? Math.min(11, 5 + n * 0.8) : 0; p.pos = [Math.cos(n * 2.4) * rr, y, Math.sin(n * 2.4) * rr];
+    { // procura um lugar vago no tapete; se não houver, a peça fica em cima das outras
+      const box = (o) => new THREE.Box3().setFromObject(o, true).expandByScalar(0.15), others = pieces.map((o) => box(o.obj)), put = (x, z, h = y) => { p.obj.position.set(x, h, z); p.obj.updateMatrixWorld(true); const B = box(p.obj); return others.filter((o) => o.intersectsBox(B)); };
+      const spots = [[p.pos[0], p.pos[2]]]; for (const r of [0, 5.5, 8, 10.5, 12]) for (let i = 0; i < (r ? 12 : 1); i++) spots.push([Math.cos(i * 0.5236 + r) * r, Math.sin(i * 0.5236 + r) * r]);
+      const ok = spots.find(([x, z]) => !put(x, z).length); if (ok) p.pos = [ok[0], y, ok[1]]; else for (let hit = put(p.pos[0], p.pos[2]), g = 0; hit.length && g < 30; g++) { p.pos[1] += Math.max(...hit.map((o) => o.max.y)) - box(p.obj).min.y + 0.02; hit = put(p.pos[0], p.pos[2], p.pos[1]); }
+    }
+    p.obj.position.fromArray(p.pos); p.obj.updateMatrixWorld(true); ground(p); pieces.push(p); sel = pieces.length - 1; persist(); rig.goto('center'); placeStage(); ctx.play('whoosh', { volume: 0.4 });
     const d = p.obj.position.clone(), s = from ? root.worldToLocal(from.clone()) : new V(-8, 12, -6); ws.tween(0.6, (k) => { p.obj.position.lerpVectors(s, d, k); p.obj.position.y += Math.sin(k * Math.PI) * 5; }, () => { ctx.play('clink'); events.emit('part:mounted', { partId: part.id, modelId: null, canId: c, cureSeconds: 0 }); });
   }
   const unGizmo = () => { gz?.forEach((m) => cues.remove(m)); gz = null; };
@@ -170,20 +183,22 @@ export function createCreator(ctx) {
     const stage = { station: 'center', kind: 'cr-place', view: { t: [0, 4.2, 11.5], el: 38, az: 0, w: 27, h: 44, min: 52 }, dispose: unGizmo, update: gzPut, mode: {
       down(p) {
         const s = pieces[sel];
-        if (gz && s) { if (input.dist(p, gz[0].position) < 34) return start((q) => { s.pos[1] = clamp(s.pos[1] - q.dy / input.pxPerCm(gz[0].position), -2, 26); s.obj.position.y = s.pos[1]; }); if (input.dist(p, gz[1].position) < 34) return start((q) => turn(s, (q.dx + q.dy * 0.6) * 0.012)); }
+        if (gz && s) { if (input.dist(p, gz[0].position) < 34) return start((q) => { s.pos[1] = clamp(s.pos[1] - q.dy / input.pxPerCm(gz[0].position), -2, 26); s.obj.position.y = s.pos[1]; ground(s); }); if (input.dist(p, gz[1].position) < 34) return start((q) => turn(s, (q.dx + q.dy * 0.6) * 0.012)); }
         const hit = input.raycast(p, root)[0]; if (!hit) return false; let i = -1; for (let o = hit.object; o && i < 0; o = o.parent) i = pieces.findIndex((x) => x.obj === o); if (i < 0) return false; if (i !== sel) { sel = i; gizmo(); ctx.play('click', { volume: 0.5 }); }
         const c = pieces[i], w0 = hit.point.clone(), l0 = root.worldToLocal(w0.clone()), a = [...c.pos];
-        return start((q) => { if (q.path < 8) return; const h = input.hit(q, UP, w0); if (!h) return; const l = root.worldToLocal(h); c.pos[0] = clamp(a[0] + l.x - l0.x, -16, 16); c.pos[2] = clamp(a[2] + l.z - l0.z, -16, 16); c.obj.position.fromArray(c.pos); });
+        return start((q) => { if (q.path < 8) return; const h = input.hit(q, UP, w0); if (!h) return; const l = root.worldToLocal(h); c.pos[0] = a[0] + l.x - l0.x; c.pos[2] = a[2] + l.z - l0.z; const far = Math.hypot(c.pos[0], c.pos[2]) / 13; if (far > 1) { c.pos[0] /= far; c.pos[2] /= far; } c.obj.position.fromArray(c.pos); });
       },
-      pinch(k, da) { const s = pieces[sel]; if (!s) return false; s.scaleK = clamp((s.scaleK || 1) * k, 0.3, 3); s.obj.scale.setScalar(s.scaleK); turn(s, -da); clearTimeout(s.tm); s.tm = setTimeout(() => rescale(s), 350); return true; },
+      pinch(k, da) { const s = pieces[sel]; if (!s) return false; s.scaleK = clamp((s.scaleK || 1) * k, 0.3, 3); s.obj.scale.setScalar(s.scaleK); turn(s, -da); ground(s); clearTimeout(s.tm); s.tm = setTimeout(() => rescale(s), 350); return true; },
     } };
     ctx.setStage('center', stage); gizmo(); showTokens(); if (pieces.length === 1) ctx.hint('craft.cr.place');
   }
+  // nenhuma peça entra no prato giratório: se girou ou cresceu para baixo, sobe até encostar
+  function ground(s) { const d = ws.tablePoint.y + 0.02 - lowestY(s.obj); if (d > 0) { s.pos[1] += d; s.obj.position.y = s.pos[1]; s.obj.updateMatrixWorld(true); } }
   function turn(s, a) { s.obj.quaternion.premultiply(Q.setFromAxisAngle(UP, a)); s.quat = s.obj.quaternion.toArray(); }
-  function rescale(s) { const k = s.scaleK || 1; s.scaleK = 1; if (Math.abs(k - 1) < 0.01 || !pieces.includes(s)) return; s.part = scalePart(s.part, k); drop(s); build(s); persist(); }
+  function rescale(s) { const k = s.scaleK || 1; s.scaleK = 1; if (Math.abs(k - 1) < 0.01 || !pieces.includes(s)) return; s.part = scalePart(s.part, k); drop(s); build(s); ground(s); persist(); }
   function restore(list) { pieces.forEach(drop); pieces = list.map((p) => build(p)); sel = pieces.length - 1; gizmo(); persist(); }
   function nextJar(id) { const t = ws.jars[id].types.filter((x) => HARDWARE[x]); jarAt[id] = ((jarAt[id] ?? -1) + 1) % t.length; addHardware(t[jarAt[id]]); }
-  function addHardware(type) { const h = HARDWARE[type]; if (h) addPiece({ id: `hw${Date.now() % 1e6}`, name: app.i18n.t('craft.cr.name'), kind: 'hardware', type, material: h.material || 'alu', params: copy(h.params) }, canId || 'ruby-cola', ws.toWorld('left', [0, 8, -16])); }
+  function addHardware(type) { const h = HARDWARE[type]; if (h) addPiece({ id: `hw${Date.now() % 1e6}`, name: app.i18n.t('craft.cr.name'), kind: 'hardware', type, material: h.material || 'alu', params: copy(h.params) }, canId || 'ruby-cola', ws.toWorld('left', [0, 13, -13])); }
 
   function command(cmd, arg) {
     if (!on) return; const s = pieces[sel];
@@ -194,11 +209,11 @@ export function createCreator(ctx) {
     if (cmd === 'parts') { rig.setFocus('left', { t: [0, 3, -15], el: 34, az: 0, w: 27, h: 30, min: 40 }); rig.goto('left'); return ctx.hint('craft.cr.parts'); }
     if (cmd === 'undo') { const h = hist.pop(); if (h) restore(JSON.parse(h)); return; }
     if (!['tip', 'roll', 'axis', 'mirror', 'duplicate', 'delete', 'scale', 'rotate', 'lift'].includes(cmd)) return; if (!s) return ctx.hint('craft.cr.empty'); snapshot();
-    if (cmd === 'tip' || cmd === 'roll' || cmd === 'axis') { const ax = (cmd === 'roll' ? new V(0, 0, 1) : new V(1, 0, 0)).applyQuaternion(ws.table.quaternion.clone().invert()), q0 = s.obj.quaternion.clone(), q1 = q0.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(ax, Math.PI / 4)); ws.tween(0.22, (k) => { s.obj.quaternion.slerpQuaternions(q0, q1, k); s.quat = s.obj.quaternion.toArray(); }, persist); return; }
-    if (cmd === 'mirror') { s.mirror = !s.mirror; drop(s); build(s); }
+    if (cmd === 'tip' || cmd === 'roll' || cmd === 'axis') { const ax = (cmd === 'roll' ? new V(0, 0, 1) : new V(1, 0, 0)).applyQuaternion(ws.table.quaternion.clone().invert()), q0 = s.obj.quaternion.clone(), q1 = q0.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(ax, Math.PI / 4)); ws.tween(0.22, (k) => { s.obj.quaternion.slerpQuaternions(q0, q1, k); ground(s); s.quat = s.obj.quaternion.toArray(); }, persist); return; }
+    if (cmd === 'mirror') { s.mirror = !s.mirror; drop(s); build(s); ground(s); }
     else if (cmd === 'duplicate') { const flip = Math.abs(s.pos[0]) > 1, q = s.quat; pieces.push(build({ part: copy(s.part), canId: s.canId, pos: [flip ? -s.pos[0] : s.pos[0] + 3, s.pos[1], s.pos[2]], quat: flip ? [q[0], -q[1], -q[2], q[3]] : [...q], mirror: flip ? !s.mirror : s.mirror })); sel = pieces.length - 1; gizmo(); }
     else if (cmd === 'delete') { pieces.splice(sel, 1); drop(s); sel = pieces.length - 1; gizmo(); ctx.play('clink'); }
-    else if (cmd === 'scale') { s.scaleK = clamp(+arg || 1, 0.3, 3); rescale(s); } else if (cmd === 'rotate') turn(s, (+arg || 0) * Math.PI / 180); else if (cmd === 'lift') { s.pos[1] += +arg || 0; s.obj.position.y = s.pos[1]; }
+    else if (cmd === 'scale') { s.scaleK = clamp(+arg || 1, 0.3, 3); rescale(s); } else if (cmd === 'rotate') turn(s, (+arg || 0) * Math.PI / 180); else if (cmd === 'lift') { s.pos[1] += +arg || 0; s.obj.position.y = s.pos[1]; ground(s); }
     persist();
   }
   function store() {

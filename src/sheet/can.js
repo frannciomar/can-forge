@@ -73,10 +73,10 @@ export function createCan(canId, { quality = 'medium' } = {}) {
       });
       rim.attributes.position.needsUpdate = rim.attributes.normal.needsUpdate = true; rim.computeBoundingSphere();
     }
-    const t = smooth(st.open), lift = Math.sin(Math.PI * t) * 1.6; // a lata sobe um pouco para o fundo sair por baixo
-    body.position.y = lift; top.visible = bottom.visible = st.open < 1;
+    const t = smooth(st.open), lift = Math.sin(Math.PI * t) * 1.6; // a lata sobe um pouco para o fundo sair por baixo e depois assenta na mesa
+    body.position.y = lift - t * y0; top.visible = bottom.visible = st.open < 1;
     top.position.set(t * t * r * 1.6, lift + t * (h * 0.35 + 1.5), 0); top.rotation.z = -t * t * 0.9;
-    bottom.position.set(-t * t * r * 2.6, 0, t * r * 0.4); bottom.rotation.z = -t * 0.12;
+    bottom.rotation.z = -t * 0.12; bottom.position.set(-t * t * r * 2.6, Math.sin(t * 0.12) * (r + 0.1), t * r * 0.4); // apoiado na borda, nunca abaixo dela
   }
   const set = (k) => (v) => { v = Math.min(1, Math.max(0, v)); if (st[k] === v) return; st[k] = v; refresh(); };
   refresh();
@@ -88,7 +88,9 @@ export function createCan(canId, { quality = 'medium' } = {}) {
     seamAngle: turn + Math.PI,
     /** Ponto na linha da costura; t=0 topo, t=1 base (coordenadas locais). */
     seamPoint: (t) => { const y = y1 - H * t, a = turn + Math.PI; return new THREE.Vector3(Math.sin(a) * r, y + body.position.y, Math.cos(a) * r); },
-    top, bottom, body,
+    /** Ponto da parede no estado atual (u em volta, v da base ao topo, 0..1), coordenadas locais. */
+    wallPoint: (u, v) => { frame(u * NU, v * NV); return new THREE.Vector3(P.x, P.y + body.position.y, P.z); },
+    rimRadius: rn, top, bottom, body,
     dispose() { g.traverse((o) => o.geometry?.dispose()); },
   };
   return g;

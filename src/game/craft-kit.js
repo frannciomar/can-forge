@@ -8,6 +8,15 @@ export const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 export const UP = new V(0, 1, 0);
 export const FLAT = new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), -Math.PI / 2);
 
+// ponto mais baixo (altura no mundo) da geometria visível, no estado e na posição atuais
+export function lowestY(root) {
+  let m = Infinity; const seen = new Set(); root.updateWorldMatrix(true, true);
+  const walk = (o) => { if (!o.visible) return; if (o.isMesh && !(o.material.isMeshBasicMaterial && o.material.transparent) && !seen.has(o.parent.id + ':' + o.geometry.id)) { seen.add(o.parent.id + ':' + o.geometry.id); const a = o.geometry.attributes.position.array, e = o.matrixWorld.elements, p = e[1], q = e[5], r = e[9]; let k = Infinity; for (let i = 0; i < a.length; i += 3) { const y = p * a[i] + q * a[i + 1] + r * a[i + 2]; if (y < k) k = y; } m = Math.min(m, k + e[13]); } for (const c of o.children) walk(c); };
+  walk(root); return m;
+}
+// apoia: sobe ou desce `obj` até o ponto mais baixo de `root` ficar na altura y
+export function seat(obj, y, root = obj) { const m = lowestY(root); if (isFinite(m)) obj.position.y += y - m; obj.updateMatrixWorld(true); }
+
 export function bounds(pts) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return { x0: a, y0: b, x1: c, y1: d, w: c - a, h: d - b, cx: (a + c) / 2, cy: (b + d) / 2 }; }
 export function polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const [a, b] = p[i], [c, d] = p[(i + 1) % p.length]; s += a * d - b * c; } return s / 2; }
 

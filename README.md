@@ -1,6 +1,6 @@
 # CANFORGE
 
-Bancada de artesanato com latas, em primeira pessoa. Criado por Franciomar Silva. BETA · BUILD 2.0.
+Bancada de artesanato com latas, em primeira pessoa. Criado por Franciomar Silva. BETA · BUILD 2.1.
 
 Jogar: https://frannciomar.github.io/can-forge/
 

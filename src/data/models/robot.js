@@ -1,0 +1,43 @@
+import { model } from './lib/build.js';
+import * as G from './lib/geo.js';
+
+const m = model('robot', 'robot', 5, [11, 20.5, 7], 'Robô de lata|Robot de lata|Tin robot',
+  'Engrenagens de tamanhos diferentes giram em velocidades diferentes e sempre em sentidos opostos. Conte os dentes e você descobre a razão.|Engranajes de distinto tamaño giran a velocidades distintas y siempre en sentidos opuestos. Cuenta los dientes y sabrás la relación.|Gears of different sizes turn at different speeds and always in opposite directions. Count the teeth to find the ratio.',
+  ['voltrage', 'ram-rush', 'cobbler-xpa']);
+const T0 = 7.2, T1 = 13, fz = 2.0;
+m.grp('armR', 'joint', [3.3, 12, 0], [1, 0, 0], { amp: 22, phase: 0 }); m.grp('armL', 'joint', [-3.3, 12, 0], [1, 0, 0], { amp: 22, phase: Math.PI });
+m.grp('head', 'joint', [0, 13.6, 0], [0, 1, 0], { amp: 18 });
+m.grp('gearA', 'gear', [-0.85, 10.5, fz + 0.25], [0, 0, 1]); m.grp('gearB', 'gear', [1.0, 11.05, fz + 0.25], [0, 0, 1], { ratio: -1.5 }); m.grp('key', 'gear', [0, 10.4, -2.9], [0, 0, 1], { ratio: 0.5 });
+m.sheet('torso', 'Tronco|Torso|Torso', 'Dobre primeiro as laterais, depois topo e base. As quatro quinas têm de fechar sem fresta.|Dobla primero los lados, luego arriba y abajo. Las cuatro esquinas deben cerrar sin rendijas.|Fold the sides first, then top and bottom. All four corners must close with no light showing.', { ...G.boxNet(5.6, 5.8, 3.4, 5.6, 5.8, 0.3), label: { u: 0.25, v: 0.5, scale: 0.95 }, place: G.F.front([0, (T0 + T1) / 2, fz]) });
+m.sheet('back', 'Costas|Espalda|Back plate', 'dryFit', { stock: 'inner', outline: G.rrect(5.55, 5.75, 0.25), ops: [], place: G.F.back([0, (T0 + T1) / 2, -1.36]) });
+m.hw('gauge', 'Mostrador|Medidor|Gauge', 'bottom', 'canBottom', { r: 0.85, depth: 0.2 }, G.F.front([1.45, 8.75, fz + 0.12]), { action: 'sand' });
+m.hw('needle', 'Ponteiro|Aguja|Gauge needle', 'tab', 'tab', { s: 0.9 }, { pos: [1.45, 8.75, fz + 0.14], rot: [0, 0, -40] }, { action: 'twist', material: 'brass' });
+m.hw('gear-a', 'Engrenagem grande|Engranaje grande|Large gear', 'gear', 'gear', { r: 1.25, teeth: 18, t: 0.25 }, G.F.front([-0.85, 10.5, fz + 0.25]), { material: 'brass', action: 'sand', group: 'gearA' });
+m.hw('gear-b', 'Engrenagem pequena|Engranaje pequeño|Small gear', 'Encoste até os dentes se tocarem e recue a espessura de um papel. Engrenagem apertada demais trava.|Acércala hasta que los dientes se toquen y retrocede el grosor de un papel. Demasiado justa se traba.|Bring the teeth into contact, then back off by the thickness of paper. Too tight and gears bind.', 'gear', { r: 0.85, teeth: 12, t: 0.25 }, G.F.front([1.0, 11.05, fz + 0.25]), { material: 'copper', action: 'sand', group: 'gearB' });
+[-2, -1.25, -0.5].forEach((x, i) => m.hw('button-' + (i + 1), `Botão ${i + 1}|Botón ${i + 1}|Button ${i + 1}`, ['rivet', 'knob', 'glue'][i], 'rivet', { r: 0.26 }, G.F.front([x, 8.6, fz]), { material: ['plasticRed', 'plasticYellow', 'plasticBlue'][i], action: 'punch' }));
+m.between('neck', 'Pescoço|Cuello|Neck', 'spring', 'spring', [0, 12.95, 0.2], [0, 14.35, 0.2], { r: 0.85, turns: 5 }, { action: 'twist', material: 'steel' });
+const H = { group: 'head' };
+m.between('head', 'Cabeça|Cabeza|Head', 'canBody', 'canBody', [0, 14, 0.2], [0, 17.4, 0.2], { r: 1.85 }, { material: 'print', action: 'sand', up: [0, 0, 1], ...H });
+m.sheet('faceplate', 'Placa do rosto|Placa de la cara|Face plate', 'curl', { stock: 'inner', outline: G.rrect(3.6, 2.3, 0.4), ops: [{ type: 'curl', axis: 'x', radius: -1.95, center: 0 }], place: G.F.front([0, 15.8, 2.15]) }, H);
+m.hwPair('eye', 'Olho|Ojo|Eye', 'headlight', 'headlight', { r: 0.52 }, G.aim([0.72, 16.2, 1.95], [0.32, 0, 1]), { material: 'chrome', action: 'punch' });
+for (const p of m.parts.slice(-2)) p.group = 'head';
+m.hw('mouth', 'Boca de malha|Boca de malla|Mesh mouth', 'mesh', 'mesh', { w: 1.5, h: 0.55 }, G.F.front([0, 15.1, 2.2]), { material: 'steel', action: 'snip', ...H });
+m.hwPair('ear', 'Orelha|Oreja|Ear', 'capWheel', 'capWheel', { r: 0.7, w: 0.5 }, G.F.right([1.95, 15.7, 0.2]), { material: 'tin', action: 'punch' });
+for (const p of m.parts.slice(-2)) p.group = 'head';
+m.between('antenna', 'Antena|Antena|Antenna', 'spring', 'spring', [0, 17.2, 0.2], [0, 19.3, 0.2], { r: 0.24, turns: 9 }, { action: 'twist', material: 'steel', ...H });
+m.hw('antenna-tip', 'Ponta da antena|Punta de la antena|Antenna tip', 'knob', 'knob', { r: 0.4 }, G.aim([0, 19.2, 0.2], [0, 1, 0]), { material: 'plasticRed', ...H });
+const arm = { group: 'arm' };
+m.hwPair('shoulder', 'Ombro|Hombro|Shoulder', 'bottom', 'canWheel', { r: 1.05, w: 0.8 }, G.F.right([3.2, 12, 0.2]), { action: 'punch', ...arm });
+m.linePair('arm', 'Braço sanfonado|Brazo corrugado|Bendy arm', 'hose', 'tube', [[3.35, 11.7, 0.2], [4.1, 11.0, 0.2], [4.35, 9.8, 0.4], [4.25, 8.6, 1.1], [4.1, 7.9, 2.2]], 0.48, { material: 'alu' });
+for (const [i, p] of m.parts.slice(-2).entries()) p.group = i ? 'armL' : 'armR';
+m.sheetPair('cuff', 'Punho|Puño|Cuff', 'cone', G.tube([4.13, 8.05, 1.95], [4.0, 7.45, 3.1], 0.55, 0.85), arm);
+const claw = G.smooth([[0.3, 0], [0.5, 0.7], [0.95, 1.25], [0.95, 1.95], [0.45, 2.35], [0.2, 2.2], [0.55, 1.8], [0.5, 1.35], [0, 0.95], [-0.5, 1.35], [-0.55, 1.8], [-0.2, 2.2], [-0.45, 2.35], [-0.95, 1.95], [-0.95, 1.25], [-0.5, 0.7], [-0.3, 0]], 3);
+m.sheetPair('claw', 'Garra|Pinza|Claw', 'cutCurve', { stock: 'inner', outline: claw, ops: [{ type: 'curl', axis: 'y', radius: -4, center: 0 }], place: G.axes([4.02, 7.72, 2.6], [-0.35, 0, 0.0], [-0.1, -0.45, 0.88]) }, arm, 'pair');
+m.sheet('hips', 'Quadril|Cadera|Hips', 'foldRule', { ...G.boxNet(4.6, 2.8, 0.95, 4.6, 2.8, 0.15), place: G.F.bottom([0, 6.3, 0.2]) });
+m.betweenPair('leg', 'Perna|Pierna|Leg', 'grain', 'cylinder', [1.35, 1.4, 0.2], [1.35, 6.4, 0.2], { r: 0.82, r2: 0.7 }, { material: 'print', action: 'bend' });
+m.hwPair('knee', 'Joelho|Rodilla|Knee', 'ring', 'ring', { r: 0.8, t: 0.17 }, G.F.top([1.35, 4, 0.2]), { material: 'rubber' });
+m.sheetPair('foot', 'Pé|Pie|Foot', 'Pés largos e pesados: coloque uma porca dentro de cada um e o robô não tomba.|Pies anchos y pesados: mete una tuerca en cada uno y el robot no se vuelca.|Wide, heavy feet: hide a nut inside each one and the robot will not tip over.', { ...G.boxNet(2.3, 3.6, 1.45, 2.3, 3.6, 0.25), place: G.F.top([1.45, 1.47, 0.75]) });
+m.between('key-shaft', 'Eixo da corda|Eje de la cuerda|Key shaft', 'axle', 'rod', [0, 10.4, -1.2], [0, 10.4, -2.9], { r: 0.18 }, { material: 'brass', action: 'snip', group: 'key' });
+const key = G.clean([...G.arc(-0.95, 0, 0.85, 0.7, 25, 335, 18), ...G.arc(0.95, 0, 0.85, 0.7, 205, 515, 18)]);
+m.sheet('key', 'Chave de corda|Llave de cuerda|Wind-up key', 'cutHole', { stock: 'inner', outline: key, holes: [G.ellipse(0.42, 0.34, 16, -0.98), G.ellipse(0.42, 0.34, 16, 0.98)], ops: [], place: G.F.back([0, 10.4, -2.85]) }, { group: 'key' });
+export default m.done();

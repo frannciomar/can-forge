@@ -1,0 +1,40 @@
+import { model } from './lib/build.js';
+import * as G from './lib/geo.js';
+import { hull, plateFrom, steeringWire } from './lib/shapes.js';
+
+const m = model('speedboat', 'boat', 4, [7.5, 8, 23], 'Lancha clássica|Lancha clásica|Classic runabout',
+  'Um casco rápido não corta a água, ele sobe nela. O fundo achatado cria sustentação e a lancha plana sobre a superfície.|Un casco rápido no corta el agua, se sube a ella. El fondo plano crea sustentación y la lancha planea sobre la superficie.|A fast hull does not cut through water, it climbs on top. The flat bottom makes lift and the boat planes across the surface.',
+  ['aurea-pils', 'polar-cola', 'granny-cocoa']);
+const zs = -9.4, Y0 = 1.9, Y1 = 4.7;
+const h = hull({ R: 27, flare: 20, y0: Y0, y1: Y1, beam: 2.35, zMid: -2.5, zs, sheer: 0.5 });
+m.grp('prop', 'prop', [0, 1.55, -10.3], [0, 0, 1]);
+m.sheetPair('hull', 'Costado|Costado|Hull side', 'Curve o costado inteiro sobre uma garrafa de 2 litros. A inclinação para fora joga a água longe do convés.|Curva el costado entero sobre una botella de 2 litros. La inclinación hacia fuera aleja el agua de la cubierta.|Curve the whole side over a 2-litre bottle. The outward flare throws spray away from the deck.', { ...h, label: { u: 0.25, v: 0.52, rot: 0, scale: 0.75 } });
+const bot = h.edge(Y0), top = h.edge(4.62), bb = bot.at(-1), tt = h.topEdge().at(-1);
+m.sheet('bottom', 'Fundo|Fondo|Bottom', 'cutCurve', { ...plateFrom(bot, Y0, false), stock: 'inner' });
+m.sheet('transom', 'Espelho de popa|Espejo de popa|Transom', 'dryFit', { outline: [[-bb[0], Y0], [bb[0], Y0], [tt[0], Y1], [-tt[0], Y1]], ops: [], place: G.F.back([0, 0, zs]) });
+const deck = plateFrom(top, 4.62); deck.holes = [G.round([[-1.75, -5.2], [1.75, -5.2], [1.75, 0.2], [1.2, 1.6], [-1.2, 1.6], [-1.75, 0.2]], 0.5)];
+m.sheet('deck', 'Convés com cabine aberta|Cubierta con cabina|Deck with cockpit', 'cutHole', { ...deck, label: { u: 0.25, v: 0.5, rot: 90 } });
+m.sheet('cockpit', 'Interior da cabine|Interior de la cabina|Cockpit tub', 'foldRule', { stock: 'inner', ...G.boxNet(3.9, 7.2, 2.1, 3.9, 7.2, 0.15), place: G.F.bottom([0, 2.5, -1.75]) });
+const seat = (z) => G.strip([[z + 0.9, 2.7], [z + 0.9, 3.7], [z - 0.7, 3.55], [z - 1.25, 5.25]], { r: [0.25, 0.4], hw: 1.62, base: 1 });
+m.sheet('seat-f', 'Banco dianteiro|Asiento delantero|Front seat', 'foldBack', { ...seat(-1.1), label: { u: 0.5, v: 0.5 } });
+m.sheet('seat-b', 'Banco traseiro|Asiento trasero|Rear seat', 'score', { ...seat(-3.75), label: { u: 0.5, v: 0.5 } });
+m.sheet('dash', 'Painel|Tablero|Dashboard', 'hem', { stock: 'inner', ...G.strip([[1.55, 4.72], [0.35, 4.85], [0.1, 3.9]], { r: 0.25, hw: 1.7, base: 0 }) });
+const va = 24 * G.D;
+m.sheet('windshield', 'Para-brisa em V|Parabrisas en V|V windshield', 'petFold', { stock: 'pet', outline: G.round([[-2.35, 0], [2.35, 0], [2.0, 1.5], [-2.0, 1.5]], [0, 0, 0.4, 0.4]), ops: [{ type: 'fold', line: [[0, 3], [0, -1]], angle: -48, radius: 0.12 }], place: G.axes([0, 4.68, 2.05], [Math.cos(va), 0, -Math.sin(va)], [0, 0.88, -0.45]) });
+m.line('steering', 'Volante|Volante|Steering wheel', 'Um fio só faz a coluna, o raio e o aro. Enrole o aro em volta de um tubo de cola para sair redondo.|Un solo alambre hace la columna, el radio y el aro. Enrolla el aro en un tubo de pegamento para que salga redondo.|One wire makes the column, spoke and rim. Wind the rim around a glue tube to keep it round.', 'wire', steeringWire([0.85, 4.35, 0.35], [0.85, 4.85, -0.5], 0.66), 0.075, { material: 'chrome' });
+m.sheet('engine-hatch', 'Tampa do motor|Tapa del motor|Engine hatch', 'rib', { stock: 'inner', outline: G.rrect(3.4, 3, 0.35), holes: [-0.9, -0.45, 0, 0.45, 0.9].map((y) => G.rrect(2.1, 0.17, 0.08, 0, y)), ops: [{ type: 'curl', axis: 'x', radius: -5, center: 0 }], place: G.F.top([0, 4.95, -7.2]) });
+const rail = h.topEdge(12).map((p) => [Math.max(0.05, p[0] + 0.05), p[1] + 0.02, p[2]]);
+m.linePair('rail', 'Friso cromado|Moldura cromada|Chrome rub rail', 'Dobre o arame encostado no casco pronto, da proa para a popa. Ele esconde a borda cortada.|Dobla el alambre apoyado en el casco terminado, de proa a popa. Oculta el borde cortado.|Shape the wire against the finished hull, bow to stern. It hides the cut edge.', 'wire', rail, 0.09, { material: 'chrome' });
+const bow = h.topEdge(12)[0], b0 = bot[0];
+m.line('cutwater', 'Roda de proa|Roda de proa|Cutwater', 'wire', 'wire', [[0, bow[1] + 0.05, bow[2] + 0.03], [0, (bow[1] + b0[1]) / 2, (bow[2] + b0[2]) / 2 + 0.06], [0, Y0, b0[2] + 0.05], [0, Y0 - 0.05, b0[2] - 1.4]], 0.12, { material: 'chrome' });
+m.hw('bow-light', 'Luz de proa|Luz de proa|Bow light', 'knob', 'knob', { r: 0.32 }, G.aim([0, 4.65, 7.4], [0, 1, 0]), { material: 'chrome', action: 'screw' });
+m.hwPair('cleat', 'Cunho|Cornamusa|Cleat', 'tab', 'tab', { s: 1 }, G.aim([1.1, 4.72, 5.0], [0, 1, 0], [0.25, 0, 1]), { action: 'twist', material: 'chrome' });
+m.hwPair('vent', 'Tomada de ar|Toma de aire|Air horn', 'headlight', 'headlight', { r: 0.42 }, G.aim([2.15, 4.95, -6.2], [0, 0.15, 1]), { material: 'chrome', action: 'punch' });
+m.betweenPair('exhaust', 'Escape|Escape|Exhaust', 'tubeRod', 'cylinder', [1.15, 2.7, zs + 0.3], [1.15, 2.6, zs - 0.75], { r: 0.26, open: true }, { material: 'chrome', action: 'bend' });
+m.between('shaft', 'Eixo da hélice|Eje de la hélice|Propeller shaft', 'axle', 'rod', [0, 1.95, -7.4], [0, 1.52, -10.4], { r: 0.11 }, { material: 'brass', action: 'snip' });
+m.hw('propeller', 'Hélice|Hélice|Propeller', 'prop', 'propeller', { len: 2.3, blades: 3, chord: 0.75 }, G.F.back([0, 1.55, -10.3]), { action: 'twist', material: 'brass', group: 'prop' });
+m.sheet('rudder', 'Leme|Timón|Rudder', 'cutStraight', { stock: 'inner', outline: G.round([[9.35, 3.3], [9.35, 2.2], [10.75, 2.4], [10.75, 0.75], [11.45, 0.75], [11.5, 3.3]], [0, 0.1, 0.1, 0.2, 0.3, 0.3]), ops: [], place: G.F.right([0, 0, 0]) });
+m.between('flagpole', 'Mastro da bandeira|Asta de la bandera|Flagpole', 'rod', 'rod', [0, 4.6, -9.1], [0, 7.7, -9.9], { r: 0.07 }, { action: 'snip', material: 'chrome' });
+m.sheet('flag', 'Bandeira|Bandera|Flag', 'curl', { outline: G.clean([[0, 0], [2.3, 0.25], [1.8, 0.75], [2.3, 1.3], [0, 1.3]]), ops: [{ type: 'curl', axis: 'x', radius: 1.6, center: 0 }], place: G.axes([0, 6.3, -9.55], [0, 0, -1], [0, 1, -0.26]) });
+m.sheet('cradle', 'Berço de exposição|Soporte de exposición|Display cradle', 'foldRule', { stock: 'inner', ...G.boxNet(3.4, 9, 1.86, 3.4, 9, 0.15), place: G.F.top([0, 1.87, -2]) });
+export default m.done();

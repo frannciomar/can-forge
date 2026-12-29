@@ -69,7 +69,7 @@ export function createHud(app, { h, t, sfx, layer, send, run, openMenu, openBlue
   function paint() {
     const story = meta.mode === 'story', s = ctx.step;
     chip.classList.toggle('on', !!s);
-    if (s) { chipText.textContent = `${s.i}/${s.n}${s.key ? ` · ${i18n.t(s.key)}` : ''}`; chip.style.setProperty('--p', Math.max(0, Math.min(1, s.progress || 0))); chip.title = t('step.again'); }
+    if (s) { chipText.textContent = `${s.i}/${s.n}${s.key ? ` · ${i18n.t(s.key)}` : ''}`; chip.style.setProperty('--p', Math.max(0, Math.min(1, s.progress || 0))); chip.title = t('step.again'); chip.classList.remove('long'); chip.classList.toggle('long', chipText.scrollWidth > chipText.clientWidth); }
     planBtn.hidden = !story || !meta.modelId;
     undoBox.hidden = story && !ctx.undo && !ctx.redo; undoBtn.disabled = !ctx.undo; redoBtn.disabled = !ctx.redo; redoBtn.hidden = story && !ctx.redo;
     head.classList.toggle('creator', !story);

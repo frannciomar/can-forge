@@ -261,6 +261,8 @@ body { font: 500 16px/1.45 var(--stencil); color: var(--chalk); -webkit-user-sel
 .cf-head:not(.creator) .cf-undo { position: absolute; right: 0; top: 116px; }
 .cf-chip { flex: 1; min-width: 0; height: 48px; padding: 0 14px 7px !important; display: none; position: relative; overflow: hidden; text-align: center; border-radius: 8px; background: var(--panel) !important; box-shadow: 0 0 0 1px var(--edge), 0 3px 8px #0006; font-weight: 700 !important; font-size: 18px !important; }
 .cf-chip.on { display: block; } .cf-chip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* passo comprido em tela estreita (no Criador há desfazer e refazer ao lado): duas linhas em vez de reticências */
+.cf-chip.long { padding-inline: 6px !important; } .cf-chip.long span { white-space: normal; font-size: 15px; line-height: 1.05; }
 .cf-chip-bar { position: absolute; left: 12px; right: 12px; bottom: 7px; height: 4px; border-radius: 2px; background: #ffffff2e; overflow: hidden; }
 .cf-chip-bar::before { content: ""; position: absolute; inset: 0; background: var(--paint); transform-origin: 0 0; transform: scaleX(var(--p, 0)); transition: transform .4s var(--out); }
 .cf-hint { align-self: center; width: 100%; max-width: 520px; min-height: 50px; display: flex; align-items: center; gap: 11px; padding: 7px 8px 7px 12px !important; font-size: 18px; line-height: 1.2; font-weight: 600; border-radius: 8px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 4px 12px #0006; visibility: hidden; opacity: 0; transition: opacity .25s, min-height .3s var(--out); }

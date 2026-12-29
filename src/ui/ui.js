@@ -9,7 +9,7 @@ import { ACHIEVEMENTS } from '../data/achievements.js';
 
 const ICON = { lock: icon('lock'), star: icon('star'), close: icon('close'), back: icon('back') };
 const TAB_ICON = { blueprints: 'blueprint', cans: 'can', challenges: 'target', medals: 'medal' };
-const BUILD = 'BETA · BUILD 3.0';
+const BUILD = 'BETA · BUILD 3.1';
 
 export function createUI(app) {
   const { events, i18n, settings, meta } = app;
